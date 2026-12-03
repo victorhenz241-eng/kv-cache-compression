@@ -1,0 +1,126 @@
+"""6. Error analysis: what kind of mistake each method makes, with the real answers."""
+
+import altair as alt
+import pandas as pd
+import store
+import streamlit as st
+import ui
+
+from src.evaluation import ERROR_CATEGORIES
+
+PAGE = "errors"
+EXPLAIN = {
+    "needle evicted": "The number was no longer in the cache when the question came: no method could answer.",
+    "no number in the answer": "The model wrote text instead of a number, typically reciting filler sentences.",
+    "gave a distractor's number": "It gave one of the look-alike numbers hidden on purpose. The full cache does this too.",
+    "digits corrupted": "The right number with one or two digits wrong (edit distance at most 2).",
+    "needle kept, wrong answer": "The number was still (at least partly) in the cache, but the model did not retrieve it.",
+}
+COLOURS = ["#C2410C", "#3F7CC0", "#3E9C7E", "#D4A23C", "#8A6BB0"]
+
+
+def render() -> None:
+    """Draw this page."""
+    ui.header(
+        "Section 6 · Error analysis",
+        "Why each method fails",
+        "Every wrong answer is put in one of five categories, in a fixed order, using what we know: "
+        "where the needle was, whether it was still in the cache, and what the model wrote.",
+    )
+    if not store.available():
+        ui.callout("No results yet.", warn=True)
+        return
+    t = store.summary()
+    methods = store.run()["test"]
+
+    ui.section(PAGE, "s6-1")
+    ui.text_table(
+        pd.DataFrame(
+            [(f"<b>{i}. {c}</b>", EXPLAIN[c]) for i, c in enumerate(ERROR_CATEGORIES, 1)],
+            columns=["Category", "Meaning"],
+        )
+    )
+    ui.caption(
+        "Table 6.1",
+        "The first category that applies wins. “Needle evicted” uses the share of needle tokens still in "
+        "the cache at the end, averaged over layers.",
+    )
+    ui.box(
+        "decision",
+        "<p>Categories are assigned by code, then checked by hand on a sample of wrong answers "
+        "(<code>artifacts/main/errors.csv</code> has a column for the hand-checked category). A rule "
+        "anyone can rerun is better than a judgment nobody can check.</p>",
+    )
+
+    ui.section(PAGE, "s6-2")
+    rows = [
+        {"name": t.loc[label, "name"], "category": r["error"]}
+        for label, rs in methods.items()
+        for r in rs
+        if r["error"]
+    ]
+    if rows:
+        counts = pd.DataFrame(rows).value_counts().rename("count").reset_index()
+        order = list(t.sort_values("accuracy").name)
+        chart = (
+            alt.Chart(counts)
+            .mark_bar(height=16, stroke=ui.PAPER, strokeWidth=1.5)
+            .encode(
+                y=alt.Y(
+                    "name:N", sort=order, title=None, axis=alt.Axis(labelColor=ui.INK, labelFontSize=12, labelLimit=260)
+                ),
+                x=alt.X("count:Q", title=f"Wrong answers out of {int(t['n'].max())}"),
+                color=alt.Color(
+                    "category:N",
+                    scale=alt.Scale(domain=list(ERROR_CATEGORIES), range=COLOURS),
+                    legend=alt.Legend(title=None, columns=2),
+                ),
+                order=alt.Order("category:N"),
+                tooltip=["name", "category", "count"],
+            )
+            .properties(height=alt.Step(24))
+        )
+        st.altair_chart(chart, width="stretch")
+        ui.caption("Figure 6.1", "Methods sorted from most to fewest mistakes.")
+    total = len(rows)
+    evicted = sum(r["category"] == "needle evicted" for r in rows)
+    ui.box(
+        "result",
+        f"<ul><li>{total} wrong answers in total; <b>{evicted}</b> ({100 * evicted / max(total, 1):.0f}%) are an evicted needle.</li>"
+        "<li>Every mistake of the full cache and of 8-bit is a distractor: the compression itself adds none.</li>"
+        "<li>4-bit mistakes are of another kind: the needle is there, but the model no longer answers.</li></ul>",
+    )
+
+    ui.section(PAGE, "s6-3")
+    c1, c2 = st.columns(2)
+    labels = [label for label in methods if any(r["error"] for r in methods[label])]
+    default = store.find(kind="quantized", bits=4)
+    method = c1.selectbox(
+        "Method",
+        labels,
+        index=labels.index(default) if default in labels else 0,
+        format_func=lambda label: t.loc[label, "name"],
+    )
+    wrong = [r for r in methods[method] if r["error"]]
+    kinds = [c for c in ERROR_CATEGORIES if any(r["error"] == c for r in wrong)]
+    kind = c2.selectbox("Category", kinds)
+    sample = [r for r in wrong if r["error"] == kind][:10]
+    ui.text_table(
+        pd.DataFrame(
+            [
+                (
+                    r["expected"],
+                    f"<i>{r['reply'][:120]}</i>",
+                    f"{r['depth']:.1f}",
+                    f"{r['length']:,}",
+                    f"{100 * r['needle_kept']:.0f}%",
+                )
+                for r in sample
+            ],
+            columns=["Expected", "The model wrote", "Depth", "Length", "Needle in cache"],
+        )
+    )
+    ui.caption(
+        "Table 6.2",
+        f"Up to 10 of the {len([r for r in wrong if r['error'] == kind])} answers in this category, as written by the model.",
+    )

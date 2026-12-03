@@ -1,10 +1,16 @@
+# Colours match web/ui.py (the design of our data project site); fonts are embedded by the app.
 [theme]
 base = "light"
-primaryColor = "#257de0"
-backgroundColor = "#ffffff"
-secondaryBackgroundColor = "#f5f5f4"
-textColor = "#191919"
-font = "sans serif"
+primaryColor = "#0B5F66"
+backgroundColor = "#FBFAF7"
+secondaryBackgroundColor = "#F1EFE9"
+textColor = "#14171C"
+linkColor = "#0B5F66"
+borderColor = "#D9D7D0"
+font = "'Source Sans 3', -apple-system, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif"
+headingFont = "'Source Serif 4', Georgia, 'Times New Roman', serif"
+baseRadius = "3px"
+showWidgetBorder = true
 
 [browser]
 gatherUsageStats = false

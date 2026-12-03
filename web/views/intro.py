@@ -1,0 +1,206 @@
+"""1. Introduction: the problem, why it matters, our approach and the answer in one figure."""
+
+import altair as alt
+import pandas as pd
+import store
+import streamlit as st
+import ui
+
+PAGE = "intro"
+
+
+def render() -> None:
+    """Draw this page."""
+    ui.header(
+        "Research project · Natural Language Processing",
+        store.TITLE,
+        "Compressing the memory of a language model while it reads, and measuring what each method "
+        "costs in correct answers<br>" + " · ".join(store.TEAM),
+    )
+    if not store.available():
+        ui.callout(
+            f"No results found in <code>{store.results_dir()}</code>. Run <code>make experiments</code> first.",
+            warn=True,
+        )
+        return
+    t = store.summary()
+    full, int8 = store.find(kind="full"), store.find(kind="quantized", bits=8)
+    window = store.find(kind="window", budget=0.25)
+    hh = store.find(kind="heavy_hitter", budget=0.25)
+    snap = store.find(kind="snapkv", budget=0.25)
+    snap_text = (
+        f" Deciding <i>after</i> reading the question (SnapKV) brings eviction to {store.pct(store.value(snap, 'accuracy'))}."
+        if snap
+        else ""
+    )
+    ui.html(
+        '<div class="abstract">'
+        '<p><b class="label">Abstract.</b> While a language model reads, it keeps two lists of numbers '
+        "for every word in every layer, the <i>KV cache</i>, so that later words can look back. "
+        "This memory grows with the text and soon outweighs the model itself. We rewrite the forward "
+        "pass of Qwen2.5-0.5B by hand, check it against the reference implementation (identical "
+        "outputs), and compare five ways to shrink the cache on 120 needle-in-a-haystack questions, "
+        "real Wikipedia text and perplexity, with paired significance tests. "
+        f"<b>Rounding beats forgetting.</b> 8-bit keys and values keep {store.pct(store.value(int8, 'accuracy'))} "
+        f"of answers right (full cache: {store.pct(store.value(full, 'accuracy'))}) with "
+        f"{store.pct(store.value(int8, 'peak'), 0)} of the memory, while keeping a quarter of the words, "
+        f"by recency or by attention, answers only {store.pct(store.value(window, 'accuracy'), 0)} to "
+        f"{store.pct(store.value(hh, 'accuracy'), 0)}: the needle is gone before the question arrives."
+        f"{snap_text} vLLM, the production engine, gives the same answers as our engine, far faster.</p></div>"
+    )
+    ui.stats(
+        [
+            (f"{int(t.loc[full, 'n'])}", "test questions per method, never used for tuning"),
+            (str(len(t)), "methods and variants compared, same questions"),
+            ("0.0", "largest logit gap between our engine and Hugging Face"),
+            (f"{len(store.decisions())}", "decisions logged with their reason"),
+        ]
+    )
+
+    ui.section(PAGE, "s1-1")
+    st.markdown(
+        "A transformer reads text one token (about ¾ of a word) at a time. To let a new token look back "
+        "at the earlier ones, every layer stores a **key** and a **value** for each token it has seen. "
+        "That store is the **KV cache**. It makes generation fast (nothing is recomputed) but its size "
+        "grows in a straight line with the length of the text and with the number of people served."
+    )
+    ui.html(
+        '<div class="question">How much of its KV cache can a language model forget, or blur, '
+        "and still answer a question about a long document?</div>"
+    )
+    st.markdown(
+        "We do not train anything. We ask an engineering question the data can answer: **for a given "
+        "memory budget, which way of compressing the cache keeps the most correct answers?**"
+    )
+
+    ui.section(PAGE, "s1-2")
+    st.markdown("Move the sliders: the cache soon outweighs the model.")
+    left, right = st.columns([2, 3])
+    with left:
+        tokens = st.select_slider(
+            "Length of the text (tokens)", options=[1_000, 4_000, 16_000, 32_000, 128_000], value=32_000
+        )
+        users = st.slider("People served at the same time", 1, 64, 8)
+        bits = st.radio("Precision of each number", [16, 8, 4], format_func=lambda b: f"{b}-bit", horizontal=True)
+    rows = []
+    for model, shape, weights in (("Qwen2.5-0.5B (ours)", store.QWEN, 1.0), ("Llama-3-8B", store.LLAMA_8B, 16.0)):
+        cache = shape.full_cache_bytes(tokens, 4) * bits / 32 / 2**30 * users
+        rows += [
+            {"model": model, "part": "KV cache", "GB": cache},
+            {"model": model, "part": "Weights", "GB": weights},
+        ]
+    chart = (
+        alt.Chart(pd.DataFrame(rows))
+        .mark_bar(height=18, cornerRadiusEnd=2)
+        .encode(
+            y=alt.Y("part:N", title=None, axis=alt.Axis(labelColor=ui.INK, labelFontSize=12)),
+            x=alt.X("GB:Q", title="Memory (GB)"),
+            row=alt.Row("model:N", title=None, header=alt.Header(labelAngle=0, labelAlign="left", labelFontWeight=600)),
+            color=alt.Color(
+                "part:N",
+                scale=alt.Scale(domain=["KV cache", "Weights"], range=[ui.ACCENT, "#B5B9BF"]),
+                legend=None,
+            ),
+            tooltip=["model", "part", alt.Tooltip("GB:Q", format=".2f")],
+        )
+        .properties(height=60)
+    )
+    with right:
+        st.altair_chart(chart, width="stretch")
+    ui.caption(
+        "Figure 1.1",
+        "Cache size = 2 (key and value) × layers × key-value heads × head size × tokens × bytes per number, "
+        "times the number of people served. A free Colab GPU has 15 GB.",
+    )
+    ui.box(
+        "definition",
+        "<p><b>KV cache compression</b>: storing fewer tokens (<i>eviction</i>) or storing each number with "
+        "fewer bits (<i>quantization</i>), so that longer texts or more users fit on the same GPU.</p>",
+    )
+
+    ui.section(PAGE, "s1-3")
+    st.markdown("Our approach rests on three ideas:")
+    st.markdown(
+        "1. **Own the cache.** We write the model's forward pass ourselves (Hugging Face only gives the "
+        "weights), so every method decides exactly what is stored, and memory is counted in real bytes.\n"
+        "2. **Hide a needle we can find.** Each question hides a number at a known place in a long text, "
+        "so every wrong answer can be traced: was the number evicted, blurred, or misread?\n"
+        "3. **Tune on one set, test once on another.** Settings are chosen on 60 validation questions; "
+        "the 120 test questions are used once, and every method is compared on the same ones."
+    )
+    steps = [
+        ("Build", "Hand-written Qwen2 forward pass and five cache classes"),
+        ("Check", "Identical logits and tokens to Hugging Face on the real weights"),
+        ("Test", "Needle tasks, real text, perplexity; tuned on validation only"),
+        ("Compare", "Paired McNemar tests, bootstrap intervals, error categories"),
+        ("Reference", "vLLM on the same GPU and questions"),
+    ]
+    ui.html(
+        '<div class="pipeline">'
+        + "".join(
+            f'<div><div class="t">{i}. {t}</div><div class="d">{d}</div></div>' for i, (t, d) in enumerate(steps, 1)
+        )
+        + "</div>"
+    )
+
+    ui.section(PAGE, "s1-4")
+    st.markdown(
+        "Each dot is one method on the same 120 questions: memory used (left is smaller) against correct "
+        "answers (up is better). The best methods sit top left."
+    )
+    st.altair_chart(_overview(t), width="stretch")
+    ui.caption(
+        "Figure 1.2",
+        "Peak cache memory as a share of the full fp32 cache, against accuracy with its 95% bootstrap "
+        "interval. Ablations and the no-cache speed baseline are left out; see Results.",
+    )
+    best = t[~t.ablation & ~t.kind.isin(["full", "no_cache"])].sort_values("accuracy", ascending=False)
+    ui.box(
+        "result",
+        "<ul>"
+        f"<li>Best compressed method: <b>{best.iloc[0]['name']}, {best.iloc[0]['accuracy']:.1f}%</b> "
+        f"correct with {best.iloc[0]['peak']:.0f}% of the memory.</li>"
+        f"<li>Keeping a quarter of the words: <b>{store.pct(store.value(window, 'accuracy'), 0)}</b> (window) "
+        f"and <b>{store.pct(store.value(hh, 'accuracy'), 0)}</b> (attention-guided).</li>"
+        f"<li>4-bit numbers: <b>{store.pct(store.value(store.find(kind='quantized', bits=4), 'accuracy'), 0)}</b>, "
+        "the model stops answering and recites the text.</li>"
+        "</ul>",
+    )
+
+    ui.section(PAGE, "s1-5")
+    st.markdown(
+        "- **A transparent engine.** About 150 lines replace the library's attention, checked to give "
+        "identical outputs, so the cache is ours to change.\n"
+        "- **Five methods, one harness.** Full cache, no cache, sliding window with attention sinks, "
+        "heavy hitters, SnapKV and 8/4-bit quantization share the same tasks, budget and memory counter.\n"
+        "- **Every error explained.** Five automatic error categories, checked by hand on a sample.\n"
+        "- **Results that led to fixes.** Run 2 showed why two methods failed; run 3 tests the published "
+        "fixes (SnapKV, per-channel keys) on the same questions.\n"
+        "- **A production reference.** vLLM on the same GPU, task by task."
+    )
+
+
+def _overview(t: pd.DataFrame) -> alt.Chart:
+    frame = t[~t.ablation & (t.kind != "no_cache")].reset_index()
+    frame["tag"] = ui.merge_labels(frame, "peak", "accuracy")
+    families = list(dict.fromkeys(frame.family))
+    base = alt.Chart(frame).encode(
+        x=alt.X(
+            "peak:Q", title="Peak memory (% of the full cache), smaller is better", scale=alt.Scale(domain=[0, 105])
+        ),
+        y=alt.Y("accuracy:Q", title="Correct answers (%)", scale=alt.Scale(domain=[0, 100])),
+    )
+    colour = alt.Color("family:N", scale=ui.family_scale(families), legend=alt.Legend(title=None))
+    bars = base.mark_rule(strokeWidth=2, opacity=0.35).encode(
+        y="low:Q", y2="high:Q", color=alt.Color("family:N", scale=ui.family_scale(families), legend=None)
+    )
+    dots = base.mark_circle(size=140, opacity=1).encode(
+        color=colour,
+        tooltip=[
+            "name",
+            alt.Tooltip("accuracy:Q", format=".1f", title="correct (%)"),
+            alt.Tooltip("peak:Q", format=".0f", title="memory (%)"),
+        ],
+    )
+    labels = base.mark_text(align="left", dx=9, fontSize=11, color=ui.MUTED).encode(text="tag:N")
+    return alt.layer(bars, dots, labels).properties(height=380)

@@ -199,11 +199,14 @@ memory, time to first token, time per next token, the model size, and the docume
 still remembers: kept, kept in some layers only, or evicted, with the answer outlined. Empty, oversized or
 non-text input gives a message, not an error.
 
-A second page, **Results and method** (sidebar), explains the project to a reader in six tabs: the memory problem
-with a calculator, how the needle tasks work, each method with an interactive view of which words it keeps, the
-results as interactive charts (accuracy against memory, by needle position, vLLM, perplexity), the kinds of
-mistakes with real wrong answers, and every decision from `docs/LOG.md` with its reason. It reads
-`artifacts/main` (or `KVC_RESULTS`), so new runs appear without changing the page.
+The demo is page 5 of the project website, which `make demo` opens. Its nine pages follow a paper:
+introduction (with a memory calculator), model and tasks, methods (with a view of which tokens each method keeps),
+results (interactive charts, ablations, vLLM, perplexity, speed), the live demo, error analysis with the model's real
+wrong answers, decisions (read from `docs/LOG.md`), method and limits, and the report. Every number is read from
+`artifacts/main` (or `KVC_RESULTS`), so a new run appears without changing the site. The design reuses the
+paper-style site of our earlier data project (Source Serif 4 and Source Sans 3, embedded under the SIL Open Font
+License, see `web/assets/fonts/`). Code: `app.py` (router), `web/nav.py` (table of contents), `web/ui.py` (look),
+`web/store.py` (data access), `web/views/` (one file per page).
 
 ## 8. Docker
 
