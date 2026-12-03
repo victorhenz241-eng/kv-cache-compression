@@ -1,0 +1,20 @@
+# Baselines only: full cache, no cache, sliding window. Same tasks as configs/config.yaml.
+name: baseline
+model: Qwen/Qwen2.5-0.5B-Instruct
+seed: 13
+chunk_size: 256
+max_new_tokens: 12
+output_dir: artifacts
+
+tasks:
+  kinds: [passkey, multikey]
+  lengths: [1000, 2000, 4000]
+  depths: [0.1, 0.3, 0.5, 0.7, 0.9]
+  question_first: [false, true]
+  validation_per_cell: 1
+  test_per_cell: 2
+
+test:
+  - {kind: full}
+  - {kind: no_cache, lengths: [1000], max_tasks: 20}
+  - {kind: window, budget: 0.25}

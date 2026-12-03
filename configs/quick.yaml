@@ -1,0 +1,33 @@
+# Smoke test: every stage on a handful of short tasks. A few minutes on a laptop.
+name: quick
+model: Qwen/Qwen2.5-0.5B-Instruct
+seed: 13
+chunk_size: 128
+max_new_tokens: 12
+output_dir: artifacts
+
+tasks:
+  kinds: [passkey, multikey]
+  lengths: [500]
+  depths: [0.5]
+  question_first: [false]
+  validation_per_cell: 1
+  test_per_cell: 2
+
+tuning:
+  - {kind: heavy_hitter, budget: 0.25, grid: {recent_fraction: [0.25, 0.75]}}
+
+test:
+  - {kind: full}
+  - {kind: no_cache, max_tasks: 2}
+  - {kind: window, budget: 0.25}
+  - {kind: heavy_hitter, budget: 0.25}
+  - {kind: quantized, bits: 4}
+
+perplexity:
+  n_texts: 1
+  tokens: 256
+  chunk_size: 64
+  methods:
+    - {kind: full}
+    - {kind: window, budget: 0.25}

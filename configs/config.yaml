@@ -1,0 +1,64 @@
+# Main experiment. On an Apple Silicon Mac: roughly 1-2 hours in total, resumable.
+name: main
+model: Qwen/Qwen2.5-0.5B-Instruct
+seed: 13
+chunk_size: 256          # prompt tokens read per step; eviction happens between steps
+max_new_tokens: 12
+output_dir: artifacts
+
+tasks:
+  kinds: [passkey, multikey]
+  lengths: [1000, 2000, 4000]
+  depths: [0.1, 0.3, 0.5, 0.7, 0.9]
+  question_first: [false, true]
+  validation_per_cell: 1   # 60 validation tasks
+  test_per_cell: 2         # 120 test tasks
+
+# Settings chosen on validation tasks only (best accuracy, ties to the first).
+tuning:
+  - {kind: window, budget: 0.25, grid: {n_sink: [4, 16]}}
+  - {kind: heavy_hitter, budget: 0.25, grid: {recent_fraction: [0.25, 0.5, 0.75]}}
+  - {kind: quantized, bits: 4, grid: {group_size: [32, 64]}}
+
+# Test methods. Tuned settings of the same kind apply unless the entry sets the value itself.
+test:
+  - {kind: full}
+  - {kind: no_cache, lengths: [1000], max_tasks: 20}      # speed baseline only
+  - {kind: window, budget: 0.125}
+  - {kind: window, budget: 0.25}
+  - {kind: window, budget: 0.5}
+  - {kind: window, budget: 0.25, n_sink: 0}               # ablation: no attention sinks
+  - {kind: heavy_hitter, budget: 0.125}
+  - {kind: heavy_hitter, budget: 0.25}
+  - {kind: heavy_hitter, budget: 0.5}
+  - {kind: heavy_hitter, budget: 0.25, n_sink: 0}         # ablation: no attention sinks
+  - {kind: quantized, bits: 8}
+  - {kind: quantized, bits: 4}
+  - {kind: quantized, bits: 4, residual: 0}               # ablation: no exact recent tokens
+
+# Same tasks with real Wikipedia text as the haystack (needs `make data`).
+real_text:
+  kinds: [passkey, multikey]
+  lengths: [2000]
+  depths: [0.1, 0.3, 0.5, 0.7, 0.9]
+  question_first: [false]
+  per_cell: 2
+  methods:
+    - {kind: full}
+    - {kind: window, budget: 0.25}
+    - {kind: heavy_hitter, budget: 0.25}
+    - {kind: quantized, bits: 4}
+
+# Perplexity on real text read in chunks (WikiText-103 if downloaded).
+perplexity:
+  n_texts: 8
+  tokens: 2048
+  chunk_size: 64
+  methods:
+    - {kind: full}
+    - {kind: window, budget: 0.125}
+    - {kind: window, budget: 0.25}
+    - {kind: heavy_hitter, budget: 0.125}
+    - {kind: heavy_hitter, budget: 0.25}
+    - {kind: quantized, bits: 8}
+    - {kind: quantized, bits: 4}

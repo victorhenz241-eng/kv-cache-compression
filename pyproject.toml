@@ -1,0 +1,26 @@
+[project]
+name = "kv-cache-compression"
+version = "0.1.0"
+description = "Hand-written KV cache compression for a small LLM: eviction and quantization, measured against the full cache and vLLM."
+requires-python = ">=3.10"
+
+[tool.ruff]
+line-length = 120
+target-version = "py310"
+extend-exclude = ["notebooks"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "N", "B", "UP", "D", "SIM"]
+# E501: the formatter wraps code at 120; only long strings and tables remain, which read better unbroken.
+ignore = ["D203", "D213", "D105", "D107", "N806", "E501"]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["D103", "D104", "E501"]
+"*/__init__.py" = ["D104"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
