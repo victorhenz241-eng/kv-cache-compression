@@ -150,6 +150,7 @@ def check_against_reference(model, tokenizer, prompts: list[str], max_new_tokens
             reference_logits = model(ids[None].to(engine.device)).logits[0].float()
             reference = model.generate(
                 ids[None].to(engine.device), max_new_tokens=max_new_tokens, do_sample=False,
+                repetition_penalty=1.0,  # plain greedy: Qwen's default config adds a 1.1 penalty
                 pad_token_id=tokenizer.pad_token_id or tokenizer.eos_token_id,
             )[0, ids.numel():].tolist()  # fmt: skip
         from models.baseline import FullCache
