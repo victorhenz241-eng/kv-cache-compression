@@ -342,7 +342,7 @@ def build_report(out: Path) -> str:
     ppl = read_rows(out / "runs" / "perplexity.jsonl")
     if ppl:
         sections += ["## Perplexity on text read in chunks\n", perplexity_table(ppl)]
-    sections += ["## vLLM reference (Kaggle GPU)\n", vllm_section(out)]
+    sections += ["## vLLM reference (same model and GPU)\n", vllm_section(out)]
     markdown = "\n".join(sections)
     (out / "results.md").write_text(markdown, encoding="utf-8")
     return markdown

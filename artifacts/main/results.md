@@ -149,6 +149,8 @@ All numbers are on test tasks unless stated. Accuracy = exact number recalled.
 | int8 g32 r32 | 8 | 13.27 [10.45, 16.29] |
 | int4 g32 r32 | 8 | 47.04 [36.03, 58.28] |
 
-## vLLM reference (Kaggle GPU)
+## vLLM reference (same model and GPU)
 
-Not run yet: run `notebooks/kaggle_vllm.ipynb` on Kaggle and copy its `vllm_results_*.json` here.
+| KV cache dtype | GPU | Accuracy | p vs our full cache | Throughput (tokens/s, batched) | TTFT (s, median) | ms/token (median) |
+| --- | --- | --- | --- | --- | --- | --- |
+| auto | Tesla T4 | 91.7% | 1 | 10 | 0.024 | 6.8 |

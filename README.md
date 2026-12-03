@@ -178,6 +178,11 @@ What the results say:
    because the hand-written cache dequantizes at every step. No cache at all is 9 times slower (351 ms per token).
 7. **Results hold on real text**: on WikiText haystacks, full cache 100%, compressed methods 20 to 25% (20 tasks each).
 
+8. **vLLM gives the same answers, much faster**: on the same 120 tasks and the same T4, vLLM 0.34 (fp16, PagedAttention)
+   scores 91.7%, exactly like our full cache (McNemar p = 1), with a first token in 24 ms instead of 0.97 s and 6.8 ms
+   per token instead of 38 ms. The gap is fused GPU kernels and fp16, not the cache logic; vLLM reserves room for
+   888,832 cached tokens on the 15 GB card (`artifacts/main/vllm_results_auto.json`).
+
 Caveat: "peak cache vs full" for eviction methods includes one 256-token chunk being read on top of the budget, so a
 25% budget peaks at about 39%.
 
