@@ -125,23 +125,28 @@ answer, gave a distractor's number, digits corrupted (edit distance at most 2), 
 writes `vllm_results_<dtype>.json`. Copy it into `artifacts/main/` and run `make report`.
 
 **Results** (Qwen2.5-0.5B-Instruct, fp32, one Tesla T4 on Google Colab; 120 test tasks; full tables, breakdowns by
-depth, length and question position, ablations and error counts in `artifacts/main/results.md`):
+depth, length and question position, ablations and error counts in `artifacts/main/results.md`; the website shows
+them interactively):
 
-| Method | Tasks | Accuracy [95% CI] | Peak cache vs full | Peak cache (MB) | Needle kept | TTFT (s) | ms/token | p vs full |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| full | 120 | 91.7% [86.7%, 96.7%] | 100.0% | 56.7 | 100.0% | 0.97 | 37.9 |  |
-| heavy-hitter 12% sink4 recent0.50 | 120 | 0.0% [0.0%, 0.0%] | 26.7% | 13.1 | 10.4% | 0.77 | 43.6 | 1.54e-33 |
-| heavy-hitter 25% sink0 recent0.50 | 120 | 20.0% [13.3%, 27.5%] | 39.2% | 20.2 | 38.3% | 0.84 | 43.3 | 6.62e-24 |
-| heavy-hitter 25% sink4 recent0.50 | 120 | 20.0% [13.3%, 27.5%] | 39.2% | 20.2 | 37.4% | 0.83 | 43.8 | 6.62e-24 |
-| heavy-hitter 50% sink4 recent0.50 | 120 | 19.2% [12.5%, 26.7%] | 64.3% | 34.4 | 56.0% | 0.93 | 43.5 | 2.91e-25 |
-| int4 g32 r0 | 120 | 13.3% [7.5%, 20.0%] | 15.6% | 8.9 | 100.0% | 1.03 | 65.2 | 1.01e-28 |
-| int4 g32 r32 | 120 | 31.7% [23.3%, 40.8%] | 17.1% | 9.5 | 100.0% | 1.03 | 66.2 | 7.75e-20 |
-| int8 g32 r32 | 120 | 93.3% [89.1%, 97.5%] | 29.4% | 16.5 | 100.0% | 1.02 | 59.5 | 0.5 |
-| no cache | 20 | 100.0% [100.0%, 100.0%] | 100.0% | 24.8 | 100.0% | 0.34 | 350.8 | 1 |
-| window 12% sink4 | 120 | 19.2% [12.5%, 26.7%] | 26.6% | 13.1 | 15.6% | 0.76 | 42.1 | 3.38e-24 |
-| window 25% sink0 | 120 | 0.8% [0.0%, 2.5%] | 38.8% | 20.1 | 20.0% | 0.83 | 34.3 | 3.08e-33 |
-| window 25% sink4 | 120 | 20.0% [13.3%, 27.5%] | 39.0% | 20.1 | 20.0% | 0.82 | 42.8 | 6.62e-24 |
-| window 50% sink4 | 120 | 54.2% [45.8%, 63.3%] | 64.0% | 34.3 | 47.4% | 0.92 | 41.8 | 5.68e-10 |
+| Method | Tasks | Accuracy [95% CI] | Peak cache vs full | Cache while answering vs full | Peak cache (MB) | Needle kept | TTFT (s) | ms/token | p vs full |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| full | 120 | 91.7% [86.7%, 96.7%] | 100.0% | 100.0% | 56.7 | 100.0% | 0.97 | 37.9 |  |
+| heavy-hitter 12% sink4 recent0.50 | 120 | 0.0% [0.0%, 0.0%] | 26.7% | 26.7% | 13.1 | 10.4% | 0.77 | 43.6 | 1.54e-33 |
+| heavy-hitter 25% sink0 recent0.50 | 120 | 20.0% [13.3%, 27.5%] | 39.2% | 39.2% | 20.2 | 38.3% | 0.84 | 43.3 | 6.62e-24 |
+| heavy-hitter 25% sink4 recent0.50 | 120 | 20.0% [13.3%, 27.5%] | 39.2% | 39.2% | 20.2 | 37.4% | 0.83 | 43.8 | 6.62e-24 |
+| heavy-hitter 50% sink4 recent0.50 | 120 | 19.2% [12.5%, 26.7%] | 64.3% | 64.3% | 34.4 | 56.0% | 0.93 | 43.5 | 2.91e-25 |
+| int4 g32 r0 | 120 | 13.3% [7.5%, 20.0%] | 15.6% | 15.6% | 8.9 | 100.0% | 1.03 | 65.2 | 1.01e-28 |
+| int4 g32 r32 keys-per-channel | 120 | 93.3% [88.3%, 97.5%] | 18.1% | 17.8% | 9.9 | 100.0% | 1.20 | 51.0 | 0.5 |
+| int4 g32 r32 | 120 | 31.7% [23.3%, 40.8%] | 17.1% | 17.1% | 9.5 | 100.0% | 1.03 | 66.2 | 7.75e-20 |
+| int8 g32 r32 | 120 | 93.3% [89.1%, 97.5%] | 29.4% | 29.4% | 16.5 | 100.0% | 1.02 | 59.5 | 0.5 |
+| no cache | 20 | 100.0% [100.0%, 100.0%] | 100.0% | 100.0% | 24.8 | 100.0% | 0.34 | 350.8 | 1 |
+| snapkv 12% w32 | 120 | 51.7% [43.3%, 60.8%] | 99.7% | 12.7% | 56.5 | 72.3% | 1.27 | 37.6 | 7.11e-15 |
+| snapkv 25% w32 | 120 | 79.2% [71.7%, 86.7%] | 99.7% | 25.2% | 56.5 | 84.7% | 1.41 | 37.7 | 6.1e-05 |
+| snapkv 50% w32 | 120 | 90.8% [85.8%, 95.8%] | 99.7% | 50.1% | 56.5 | 93.5% | 1.41 | 37.8 | 1 |
+| window 12% sink4 | 120 | 19.2% [12.5%, 26.7%] | 26.6% | 26.6% | 13.1 | 15.6% | 0.76 | 42.1 | 3.38e-24 |
+| window 25% sink0 | 120 | 0.8% [0.0%, 2.5%] | 38.8% | 38.8% | 20.1 | 20.0% | 0.83 | 34.3 | 3.08e-33 |
+| window 25% sink4 | 120 | 20.0% [13.3%, 27.5%] | 39.0% | 39.0% | 20.1 | 20.0% | 0.82 | 42.8 | 6.62e-24 |
+| window 50% sink4 | 120 | 54.2% [45.8%, 63.3%] | 64.0% | 64.0% | 34.3 | 47.4% | 0.92 | 41.8 | 5.68e-10 |
 
 Perplexity on WikiText-103 (8 texts of 2,048 tokens read in chunks of 64):
 
@@ -154,34 +159,39 @@ Perplexity on WikiText-103 (8 texts of 2,048 tokens read in chunks of 64):
 | heavy-hitter 25% sink4 recent0.50 | 8 | 13.63 [10.82, 16.56] |
 | int8 g32 r32 | 8 | 13.27 [10.45, 16.29] |
 | int4 g32 r32 | 8 | 47.04 [36.03, 58.28] |
+| int4 g32 r32 keys-per-channel | 8 | 13.16 [10.39, 16.16] |
 
 ![Accuracy against memory](artifacts/main/accuracy_vs_memory.png)
 
 ![Accuracy by needle position](artifacts/main/accuracy_by_depth.png)
 
-What the results say:
+What the results say (runs 2 and 3):
 
-1. **8-bit keys and values cost nothing measurable**: 93.3% vs 91.7% for the full cache (McNemar p = 0.5) at 29% of
-   the fp32 cache (about 59% of an fp16 cache), and perplexity 13.27 vs 13.06.
-2. **4 bits break the model**: 31.7% accuracy, perplexity 47. In 66 of 82 errors the model stops answering and recites
-   filler sentences. Keeping the 32 newest tokens exact helps (13.3% to 31.7%, p = 1e-4) but is not enough.
-   Quantizing keys per token is the likely cause; run 3 tests KIVI's per-channel keys.
-3. **Eviction keeps only what is recent.** Sliding windows answer only when the needle is in the kept recent part
-   (100% at depth 0.9, 0% at depths 0.1 to 0.5 for a 25% budget). Almost every eviction error is "needle evicted".
+1. **4-bit works once keys are quantized per channel**: 93.3% correct at 18% of the fp32 cache, the same as the full
+   cache (91.7%, McNemar p = 0.5) and as 8-bit (93.3% at 29%); perplexity 13.16 vs 13.06. With per-token keys, 4 bits
+   gave 31.7% and perplexity 47 (p = 2e-20 between the two): a few key channels hold very large values, and a shared
+   per-token scale crushes every other channel. This reproduces the central claim of KIVI.
+2. **8-bit keys and values cost nothing measurable** either: 93.3% at 29% of the memory, perplexity 13.27.
+3. **Streaming eviction keeps only what is recent.** Sliding windows answer only when the needle is in the kept recent
+   part (100% at depth 0.9, 0% at depths 0.1 to 0.5 for a 25% budget). Almost every eviction error is "needle evicted".
 4. **Attention sinks are essential**: without the first 4 tokens the 25% window falls from 20.0% to 0.8% (p = 2e-7),
-   reproducing StreamingLLM. Heavy hitters keep the sinks anyway (they receive the most attention), so explicit
-   sinks change nothing for them (p = 1).
-5. **Attention-guided eviction does not help retrieval**: at 50% it scores 19.2% vs 54.2% for the plain window
-   (p = 5e-13). It ranks tokens by attention received before the question is read, so the needle looks unimportant
-   when it is evicted. Asking the question before the document as well did not change this (20.0% vs 18.3%).
-6. **Compression is not free in time without fused kernels**: quantized caches take 59 to 66 ms per token vs 38 ms,
+   reproducing StreamingLLM. Heavy hitters keep the sinks anyway, so explicit sinks change nothing for them (p = 1).
+5. **Attention accumulated while reading does not help retrieval**: heavy hitters at 50% score 19.2% vs 54.2% for the
+   plain window (p = 5e-13). They rank tokens before the question is read.
+6. **Letting the question choose fixes eviction**: SnapKV, which reads the whole prompt and keeps what the question
+   attends to, answers 51.7% / 79.2% / 90.8% at 12.5% / 25% / 50% of the cache, against 0% / 20.0% / 19.2% for heavy
+   hitters (p < 1e-17 at every budget); at 50% it matches the full cache (p = 1). The price: the whole prompt is held
+   once while reading (peak 100%); memory falls only for answering. Its errors are mostly "digits corrupted": part of
+   the number survives. It works better on longer texts (25% budget: 62.5% at 1,000 tokens, 92.5% at 4,000).
+7. **Compression is not free in time without fused kernels**: quantized caches take 51 to 66 ms per token vs 38 ms,
    because the hand-written cache dequantizes at every step. No cache at all is 9 times slower (351 ms per token).
-7. **Results hold on real text**: on WikiText haystacks, full cache 100%, compressed methods 20 to 25% (20 tasks each).
-
 8. **vLLM gives the same answers, much faster**: on the same 120 tasks and the same T4, vLLM 0.34 (fp16, PagedAttention)
    scores 91.7%, exactly like our full cache (McNemar p = 1), with a first token in 24 ms instead of 0.97 s and 6.8 ms
-   per token instead of 38 ms. The gap is fused GPU kernels and fp16, not the cache logic; vLLM reserves room for
-   888,832 cached tokens on the 15 GB card (`artifacts/main/vllm_results_auto.json`).
+   per token instead of 38 ms. The gap is fused GPU kernels and fp16, not the cache logic.
+9. **Results hold on real text**: on WikiText haystacks, full cache, SnapKV 25% and per-channel 4-bit all answer 20/20;
+   window, heavy hitters and per-token 4-bit answer 20 to 25%.
+10. **Perplexity hides retrieval failures**: evicting 75% of the text raises perplexity only from 13.1 to 13.6-13.9, while
+   retrieval falls from 92% to 20%.
 
 Caveat: "peak cache vs full" for eviction methods includes one 256-token chunk being read on top of the budget, so a
 25% budget peaks at about 39%.

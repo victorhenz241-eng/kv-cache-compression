@@ -143,6 +143,23 @@
       "kind": "quantized",
       "bits": 4,
       "residual": 0
+    },
+    {
+      "kind": "snapkv",
+      "budget": 0.125
+    },
+    {
+      "kind": "snapkv",
+      "budget": 0.25
+    },
+    {
+      "kind": "snapkv",
+      "budget": 0.5
+    },
+    {
+      "kind": "quantized",
+      "bits": 4,
+      "key_axis": "channel"
     }
   ],
   "real_text": {
@@ -179,6 +196,15 @@
       {
         "kind": "quantized",
         "bits": 4
+      },
+      {
+        "kind": "snapkv",
+        "budget": 0.25
+      },
+      {
+        "kind": "quantized",
+        "bits": 4,
+        "key_axis": "channel"
       }
     ]
   },
@@ -213,6 +239,11 @@
       {
         "kind": "quantized",
         "bits": 4
+      },
+      {
+        "kind": "quantized",
+        "bits": 4,
+        "key_axis": "channel"
       }
     ]
   }
