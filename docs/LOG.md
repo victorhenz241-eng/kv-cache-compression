@@ -51,3 +51,10 @@ tokens (tied with 0.75), group size 32 for 4-bit (21.7% vs 16.7% on validation).
 | 22 | New option `key_axis: channel` for quantized caches: keys share a scale per channel over 32 tokens (KIVI); values stay per token; tokens leave the exact tail in whole blocks of 32 | 4-bit failed (finding 2); keys have a few channels with very large values that stretch a per-token scale |
 | 23 | No tuning for the two new methods: paper defaults (window 32, pooling 7; group 32, residual 32) | Keeps the test set untouched; the fixes are judged as published |
 | 24 | Rerun only the new methods: result files are per method and resumable, so old methods are not recomputed | Same tasks and seeds, so every comparison stays paired |
+
+## Error review (3 December 2026)
+
+| # | Decision | Why |
+| --- | --- | --- |
+| 25 | Check the automatic error categories on 120 wrong answers (at least two per method and category, seed 2026), saved in `artifacts/main/errors_reviewed.csv` | The brief asks for 100+ categorised errors; a rule nobody checks is only an assumption. Result: 111/120 agree (92.5%); 9 changed (half-evicted needles counted as kept; corrupted distractors under 4-bit; one repetition loop) |
+| 26 | Keep the automatic rule for every count; report the review as its accuracy | Changing the rule after reading the test answers would tune it on the test set |

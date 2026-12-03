@@ -124,3 +124,48 @@ def render() -> None:
         "Table 6.2",
         f"Up to 10 of the {len([r for r in wrong if r['error'] == kind])} answers in this category, as written by the model.",
     )
+
+    ui.section(PAGE, "s6-4")
+    review = store.reviewed()
+    if review.empty:
+        ui.callout("The checked sample (<code>artifacts/main/errors_reviewed.csv</code>) is not there yet.", warn=True)
+        return
+    agree = int((review.agree == "yes").sum())
+    st.markdown(
+        f"A sample of **{len(review)} wrong answers**, drawn across every method and category (at least two per "
+        "pair, seed 2026), was read one by one: question, expected number, look-alike numbers, the model's "
+        "answer and how much of the needle was still cached."
+    )
+    ui.stats(
+        [
+            (f"{len(review)}", "wrong answers read one by one"),
+            (f"{agree}/{len(review)}", f"automatic categories confirmed ({100 * agree / len(review):.0f}%)"),
+            (str(review.method.nunique()), "methods covered"),
+            (str(int((review.victor_agrees != "").sum())), "verified a second time by the author"),
+        ]
+    )
+    changed = review[review.agree == "no"]
+    if not changed.empty:
+        ui.text_table(
+            changed[["#", "method", "expected", "reply", "automatic_category", "reviewed_category", "note"]].rename(
+                columns={"automatic_category": "Automatic", "reviewed_category": "After review", "note": "Why"}
+            )
+        )
+        ui.caption("Table 6.3", "Every answer whose category changed after review.")
+    ui.box(
+        "result",
+        "<ul><li><b>Half-evicted needles.</b> The rule calls a needle kept when at least half its tokens remain; "
+        "with only half the digits left, the model writes the first digit and stops. These are evictions.</li>"
+        "<li><b>Corrupted distractors.</b> Under 4-bit, some numbers that look random are a look-alike number with "
+        "digits dropped (edit distance up to 2 from a distractor, not from the answer).</li>"
+        "<li><b>Patterns the categories hide.</b> When the needle is gone, the model usually writes one digit and "
+        "stops; without sinks it echoes the instruction; under 4-bit it loops or recites the filler text.</li></ul>",
+        label="What the review found",
+    )
+    ui.box(
+        "note",
+        "<p>The sample was reviewed with an AI assistant, then a subset verified by the author (column "
+        "<code>victor_agrees</code>). The automatic rule stays the one used for every count on this site; "
+        "the review measures how far to trust it.</p>",
+        label="How the review was done",
+    )

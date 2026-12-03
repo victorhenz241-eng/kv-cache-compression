@@ -156,6 +156,12 @@ def by(label: str, key: str) -> dict:
     return accuracy_by(run()["test"][label], key)
 
 
+def reviewed() -> pd.DataFrame:
+    """The sample of wrong answers whose automatic category was checked one by one (empty if none)."""
+    path = results_dir() / "errors_reviewed.csv"
+    return pd.read_csv(path, dtype=str).fillna("") if path.exists() else pd.DataFrame()
+
+
 def decisions() -> list[tuple[str, str, str, str]]:
     """(run title, number, decision, reason) for every row of the work log's tables."""
     rows, current = [], ""

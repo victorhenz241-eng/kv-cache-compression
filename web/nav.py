@@ -100,6 +100,7 @@ PAGES: tuple[Page, ...] = (
             ("s6-1", "Five kinds of mistakes"),
             ("s6-2", "Mistakes by method"),
             ("s6-3", "Read the wrong answers"),
+            ("s6-4", "Checking the categories"),
         ),
     ),
     Page(
