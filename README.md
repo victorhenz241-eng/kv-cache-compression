@@ -199,6 +199,12 @@ memory, time to first token, time per next token, the model size, and the docume
 still remembers: kept, kept in some layers only, or evicted, with the answer outlined. Empty, oversized or
 non-text input gives a message, not an error.
 
+A second page, **Results and method** (sidebar), explains the project to a reader in six tabs: the memory problem
+with a calculator, how the needle tasks work, each method with an interactive view of which words it keeps, the
+results as interactive charts (accuracy against memory, by needle position, vLLM, perplexity), the kinds of
+mistakes with real wrong answers, and every decision from `docs/LOG.md` with its reason. It reads
+`artifacts/main` (or `KVC_RESULTS`), so new runs appear without changing the page.
+
 ## 8. Docker
 
 ```bash

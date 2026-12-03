@@ -32,8 +32,10 @@ METHODS = {
     "Full cache": "full",
     "Sliding window": "window",
     "Heavy hitters (attention)": "heavy_hitter",
+    "SnapKV (question-aware)": "snapkv",
     "8-bit": "q8",
     "4-bit": "q4",
+    "4-bit, keys per channel": "q4c",
 }
 CSS = f"""
 <style>
@@ -82,7 +84,7 @@ def get_engine(name: str) -> tuple[Engine, object, str]:
         )
 
 
-@st.cache_data(show_spinner=False)
+@st.cache_resource(show_spinner=False)  # not cache_data: the page runs as a module, so Example cannot be pickled
 def examples(_tokenizer, model_name: str) -> dict[str, Example]:
     """Needle-in-a-haystack examples built with the loaded tokenizer."""
     del model_name  # only used as part of the cache key
@@ -105,6 +107,10 @@ def method_spec(choice: str, budget: float, n_sink: int) -> MethodSpec:
         return MethodSpec("quantized", bits=8)
     if kind == "q4":
         return MethodSpec("quantized", bits=4)
+    if kind == "q4c":
+        return MethodSpec("quantized", bits=4, key_axis="channel")
+    if kind == "snapkv":
+        return MethodSpec("snapkv", budget=budget)
     return MethodSpec(kind, budget=budget, n_sink=n_sink)
 
 
@@ -135,7 +141,7 @@ def controls() -> tuple[MethodSpec, bool]:
     """Method, budget and comparison controls."""
     choice = st.radio("Cache method", list(METHODS), index=2, horizontal=True)
     budget, n_sink = 1.0, 4
-    if METHODS[choice] in ("window", "heavy_hitter"):
+    if METHODS[choice] in ("window", "heavy_hitter", "snapkv"):
         left, right = st.columns([3, 1])
         budget = left.slider(
             "Memory budget (share of the prompt kept)",

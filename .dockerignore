@@ -3,7 +3,8 @@
 __pycache__
 .pytest_cache
 .ruff_cache
-artifacts
+artifacts/*
+!artifacts/main
 data/raw
 data/processed
 notebooks
