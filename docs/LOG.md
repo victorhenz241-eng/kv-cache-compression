@@ -29,3 +29,15 @@ Every decision and the reason for it. Newest run last.
 - Docker image not built (no Docker on the build machine).
 - Notebooks written but not executed.
 - The Kaggle vLLM notebook was not run.
+
+## Run 2 (3 December 2026): real model on a Colab T4
+
+| # | Decision | Why |
+| --- | --- | --- |
+| 16 | Runs on Google Colab (T4) instead of the Mac or Kaggle | Kaggle GPUs need phone verification on this account; Colab gave a T4 at once |
+| 17 | Engine check compares with plain greedy decoding (`repetition_penalty=1.0`) | On the real weights logits matched exactly (max difference 0.0) but 3 of 4 generations differed: Qwen2.5's generation config applies a 1.1 repetition penalty even without sampling |
+| 18 | Answers may be 24 tokens long instead of 12 | With 4-bit caches the model wrote "The special magic number for ... is" first and ran out of tokens; the limit measured wordiness, not memory |
+| 19 | Full experiment run once: 60 validation, 120 test, 20 real-text tasks, 8 perplexity texts | Results in `artifacts/main/`; about 45 minutes on the T4 |
+
+Tuning picked: 4 sink tokens for the window (tied with 16; the first wins), half the heavy-hitter budget for recent
+tokens (tied with 0.75), group size 32 for 4-bit (21.7% vs 16.7% on validation).
