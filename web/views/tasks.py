@@ -66,7 +66,7 @@ def render() -> None:
                 (
                     "<b>Multi-key</b>",
                     "Four numbers for four names; the question asks for one.",
-                    "Can it keep the right fact among look-alikes (distractors)?",
+                    "Can it keep the right fact when other names have numbers too (decoys)?",
                 ),
                 (
                     "<b>Depth</b>",

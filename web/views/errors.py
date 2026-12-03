@@ -12,7 +12,7 @@ PAGE = "errors"
 EXPLAIN = {
     "needle evicted": "The number was no longer in the cache when the question came: no method could answer.",
     "no number in the answer": "The model wrote text instead of a number, typically reciting filler sentences.",
-    "gave a distractor's number": "It gave one of the look-alike numbers hidden on purpose. The full cache does this too.",
+    "gave a distractor's number": "It gave the number of another name (a decoy hidden on purpose). The full cache does this too.",
     "digits corrupted": "The right number with one or two digits wrong (edit distance at most 2).",
     "needle kept, wrong answer": "The number was still (at least partly) in the cache, but the model did not retrieve it.",
 }
@@ -133,7 +133,7 @@ def render() -> None:
     agree = int((review.agree == "yes").sum())
     st.markdown(
         f"A sample of **{len(review)} wrong answers**, drawn across every method and category (at least two per "
-        "pair, seed 2026), was read one by one: question, expected number, look-alike numbers, the model's "
+        "pair, seed 2026), was read one by one: question, expected number, the decoy numbers, the model's "
         "answer and how much of the needle was still cached."
     )
     ui.stats(
@@ -156,7 +156,7 @@ def render() -> None:
         "result",
         "<ul><li><b>Half-evicted needles.</b> The rule calls a needle kept when at least half its tokens remain; "
         "with only half the digits left, the model writes the first digit and stops. These are evictions.</li>"
-        "<li><b>Corrupted distractors.</b> Under 4-bit, some numbers that look random are a look-alike number with "
+        "<li><b>Corrupted distractors.</b> Under 4-bit, some numbers that look random are a decoy number with "
         "digits dropped (edit distance up to 2 from a distractor, not from the answer).</li>"
         "<li><b>Patterns the categories hide.</b> When the needle is gone, the model usually writes one digit and "
         "stops; without sinks it echoes the instruction; under 4-bit it loops or recites the filler text.</li></ul>",

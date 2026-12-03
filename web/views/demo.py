@@ -90,7 +90,7 @@ def examples(_tokenizer, model_name: str) -> dict[str, Example]:
     multikey = make_task("multikey", "test", 2000, 0.6, False, 1, sentences, _tokenizer)
     return {
         "Pass key hidden in 1,000 tokens": Example(passkey.document, passkey.question, passkey.answer, passkey.needle),
-        "Magic number among look-alikes, 2,000 tokens": Example(
+        "Magic number among decoys, 2,000 tokens": Example(
             multikey.document, multikey.question, multikey.answer, multikey.needle
         ),
         "Your own text": Example("", "", None, None),

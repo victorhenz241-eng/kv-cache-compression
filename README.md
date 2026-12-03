@@ -23,7 +23,7 @@ repository. Hugging Face is used only to load the weights and as a correctness r
 the hand-written engine reproduces Hugging Face's logits and greedy outputs token for token (tested).
 
 Answers are tested on needle-in-a-haystack questions (a 5-digit number hidden at a known depth in a long
-document), with and without look-alike distractors, at 1,000 to 4,000 tokens, plus perplexity on real Wikipedia
+document), with and without decoys (other names with their own numbers), at 1,000 to 4,000 tokens, plus perplexity on real Wikipedia
 text. Knowing where the answer is makes every error explainable: the error analysis can tell whether a cache
 evicted the answer or kept it and the model still failed.
 
@@ -57,7 +57,7 @@ Tasks (`src/preprocessing.py`) follow passkey retrieval (Mohtashami and Jaggi, 2
 2024). Each one is a haystack of filler sentences with one **needle** sentence holding a 5-digit number:
 
 - `passkey`: "The pass key is 48152. Remember it." Question: "What is the pass key?"
-- `multikey`: "The special magic number for violin is 48152." plus three look-alike sentences for other words.
+- `multikey`: "The special magic number for violin is 48152." plus three decoy sentences that give numbers for other words.
 
 Factors, all crossed: 2 kinds x 3 lengths (1,000 / 2,000 / 4,000 tokens) x 5 needle depths (10% to 90%) x
 question position (after the document only, or also before it). Validation and test use different seeds, so no
@@ -192,21 +192,18 @@ Caveat: "peak cache vs full" for eviction methods includes one 256-token chunk b
 make demo            # or: streamlit run app.py
 ```
 
-Open http://localhost:8501. Pick an example (a pass key in 1,000 tokens, or a magic number among look-alikes) or
+Open http://localhost:8501. Pick an example (a pass key in 1,000 tokens, or a magic number among decoys) or
 paste or upload your own text, choose a cache method and a memory budget, and press *Answer*. The page shows the
 answer with the chosen cache and with the full cache (with right/wrong when the answer is known), the peak cache
 memory, time to first token, time per next token, the model size, and the document coloured by what the cache
 still remembers: kept, kept in some layers only, or evicted, with the answer outlined. Empty, oversized or
 non-text input gives a message, not an error.
 
-The demo is page 5 of the project website, which `make demo` opens. Its nine pages follow a paper:
-introduction (with a memory calculator), model and tasks, methods (with a view of which tokens each method keeps),
-results (interactive charts, ablations, vLLM, perplexity, speed), the live demo, error analysis with the model's real
-wrong answers, decisions (read from `docs/LOG.md`), method and limits, and the report. Every number is read from
-`artifacts/main` (or `KVC_RESULTS`), so a new run appears without changing the site. The design reuses the
-paper-style site of our earlier data project (Source Serif 4 and Source Sans 3, embedded under the SIL Open Font
-License, see `web/assets/fonts/`). Code: `app.py` (router), `web/nav.py` (table of contents), `web/ui.py` (look),
-`web/store.py` (data access), `web/views/` (one file per page).
+A second page, **Results and method** (sidebar), explains the project to a reader in six tabs: the memory problem
+with a calculator, how the needle tasks work, each method with an interactive view of which words it keeps, the
+results as interactive charts (accuracy against memory, by needle position, vLLM, perplexity), the kinds of
+mistakes with real wrong answers, and every decision from `docs/LOG.md` with its reason. It reads
+`artifacts/main` (or `KVC_RESULTS`), so new runs appear without changing the page.
 
 ## 8. Docker
 

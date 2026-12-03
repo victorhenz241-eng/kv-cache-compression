@@ -56,5 +56,5 @@ tokens (tied with 0.75), group size 32 for 4-bit (21.7% vs 16.7% on validation).
 
 | # | Decision | Why |
 | --- | --- | --- |
-| 25 | Check the automatic error categories on 120 wrong answers (at least two per method and category, seed 2026), saved in `artifacts/main/errors_reviewed.csv` | The brief asks for 100+ categorised errors; a rule nobody checks is only an assumption. Result: 111/120 agree (92.5%); 9 changed (half-evicted needles counted as kept; corrupted distractors under 4-bit; one repetition loop) |
+| 25 | Check the automatic error categories on 120 wrong answers (at least two per method and category, seed 2026), saved in `artifacts/main/errors_reviewed.csv` | The brief asks for 100+ categorised errors; a rule nobody checks is only an assumption. Result after a second pass: 111/120 agree (92.5%); 9 changed (5 half-evicted needles counted as kept; 2 damaged decoys under 4-bit; 2 repetition loops). The second pass, prompted by the author's questions, fixed wrong notes (rows 18, 19, 29, 30, 39, 97), reverted one weak change (row 61) and renamed "look-alike" to "decoy" |
 | 26 | Keep the automatic rule for every count; report the review as its accuracy | Changing the rule after reading the test answers would tune it on the test set |
