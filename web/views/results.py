@@ -262,8 +262,8 @@ def render() -> None:
         "before the question exists. A fact that matters only to the question looks unimportant until then.\n"
         "- **Attention is a poor guide while reading.** Early tokens collect attention from every later "
         "token, so accumulated attention favours the start, not the needle.\n"
-        "- **Precision degrades gracefully, then suddenly.** 8 bits are indistinguishable from the full "
-        "cache; 4 bits with per-token scales break the model entirely rather than slowly.\n"
+        "- **How you round matters more than how much.** 8 bits, and 4 bits with keys scaled per channel, are "
+        "indistinguishable from the full cache; 4 bits with one scale per token break the model entirely.\n"
         "- **Perplexity hides the problem.** Evicting three quarters of the text barely moves perplexity "
         "but destroys retrieval: an average over next words is not a test of memory."
     )

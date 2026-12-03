@@ -28,6 +28,13 @@ def render() -> None:
     window = store.find(kind="window", budget=0.25)
     hh = store.find(kind="heavy_hitter", budget=0.25)
     snap = store.find(kind="snapkv", budget=0.25)
+    channel = store.find(kind="quantized", bits=4, key_axis="channel")
+    channel_text = (
+        f" Even 4-bit keeps {store.pct(store.value(channel, 'accuracy'))} once keys share a scale per channel "
+        f"({store.pct(store.value(channel, 'peak'), 0)} of the memory)."
+        if channel
+        else ""
+    )
     snap_text = (
         f" Deciding <i>after</i> reading the question (SnapKV) brings eviction to {store.pct(store.value(snap, 'accuracy'))}."
         if snap
@@ -46,7 +53,7 @@ def render() -> None:
         f"{store.pct(store.value(int8, 'peak'), 0)} of the memory, while keeping a quarter of the words, "
         f"by recency or by attention, answers only {store.pct(store.value(window, 'accuracy'), 0)} to "
         f"{store.pct(store.value(hh, 'accuracy'), 0)}: the needle is gone before the question arrives."
-        f"{snap_text} vLLM, the production engine, gives the same answers as our engine, far faster.</p></div>"
+        f"{snap_text}{channel_text} vLLM, the production engine, gives the same answers as our engine, far faster.</p></div>"
     )
     ui.stats(
         [
@@ -162,8 +169,10 @@ def render() -> None:
         f"correct with {best.iloc[0]['peak']:.0f}% of the memory.</li>"
         f"<li>Keeping a quarter of the words: <b>{store.pct(store.value(window, 'accuracy'), 0)}</b> (window) "
         f"and <b>{store.pct(store.value(hh, 'accuracy'), 0)}</b> (attention-guided).</li>"
-        f"<li>4-bit numbers: <b>{store.pct(store.value(store.find(kind='quantized', bits=4), 'accuracy'), 0)}</b>, "
-        "the model stops answering and recites the text.</li>"
+        f"<li>4-bit numbers: <b>{store.pct(store.value(store.find(kind='quantized', bits=4), 'accuracy'), 0)}</b> with "
+        "one scale per token (the model stops answering), "
+        f"<b>{store.pct(store.value(store.find(kind='quantized', bits=4, key_axis='channel'), 'accuracy'), 0)}</b> with "
+        "keys scaled per channel.</li>"
         "</ul>",
     )
 
