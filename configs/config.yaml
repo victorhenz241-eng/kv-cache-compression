@@ -3,7 +3,7 @@ name: main
 model: Qwen/Qwen2.5-0.5B-Instruct
 seed: 13
 chunk_size: 256          # prompt tokens read per step; eviction happens between steps
-max_new_tokens: 12
+max_new_tokens: 24
 output_dir: artifacts
 
 tasks:
