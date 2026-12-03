@@ -41,3 +41,13 @@ Every decision and the reason for it. Newest run last.
 
 Tuning picked: 4 sink tokens for the window (tied with 16; the first wins), half the heavy-hitter budget for recent
 tokens (tied with 0.75), group size 32 for 4-bit (21.7% vs 16.7% on validation).
+
+## Run 3 (3 December 2026): two fixes suggested by run 2
+
+| # | Decision | Why |
+| --- | --- | --- |
+| 20 | vLLM 0.34 reference run on the same T4 | Production baseline; 91.7%, same as our full cache (p = 1) |
+| 21 | New method `snapkv`: read the whole prompt, score each token by the attention from the last 32 prompt tokens (the question), smooth over 7 neighbours, keep the best plus the question; evict once | Heavy hitters lost the needle because they ranked tokens before the question was read (finding 5). Cost: the whole prompt is in memory once while reading, so the report shows memory while answering as a new column |
+| 22 | New option `key_axis: channel` for quantized caches: keys share a scale per channel over 32 tokens (KIVI); values stay per token; tokens leave the exact tail in whole blocks of 32 | 4-bit failed (finding 2); keys have a few channels with very large values that stretch a per-token scale |
+| 23 | No tuning for the two new methods: paper defaults (window 32, pooling 7; group 32, residual 32) | Keeps the test set untouched; the fixes are judged as published |
+| 24 | Rerun only the new methods: result files are per method and resumable, so old methods are not recomputed | Same tasks and seeds, so every comparison stays paired |

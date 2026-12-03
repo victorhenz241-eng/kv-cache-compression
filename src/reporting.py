@@ -51,8 +51,8 @@ def _pct(x: float) -> str:
 def main_table(methods: dict[str, list[dict]]) -> str:
     """Accuracy, memory, speed per method, and McNemar p-value against the full cache."""
     lines = [
-        "| Method | Tasks | Accuracy [95% CI] | Peak cache vs full | Peak cache (MB) | Needle kept | TTFT (s) | ms/token | p vs full |",
-        "| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+        "| Method | Tasks | Accuracy [95% CI] | Peak cache vs full | Cache while answering vs full | Peak cache (MB) | Needle kept | TTFT (s) | ms/token | p vs full |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
     ]
     reference = methods.get("full", [])
     for label, rows in methods.items():
@@ -61,7 +61,7 @@ def main_table(methods: dict[str, list[dict]]) -> str:
         p_value = "" if label == "full" or not reference else f"{mcnemar_p_value(*paired(rows, reference)):.3g}"
         lines.append(
             f"| {label} | {s['n_tasks']} | {_pct(s['accuracy'])} [{_pct(low)}, {_pct(high)}] | {_pct(s['memory_vs_full'])} "
-            f"| {s['peak_cache_mb']:.1f} | {_pct(s['needle_kept'])} | {s['ttft_s']:.2f} | {s['ms_per_token']:.1f} | {p_value} |"
+            f"| {_pct(s['answering_vs_full'])} | {s['peak_cache_mb']:.1f} | {_pct(s['needle_kept'])} | {s['ttft_s']:.2f} | {s['ms_per_token']:.1f} | {p_value} |"
         )
     return "\n".join(lines) + "\n"
 
@@ -112,8 +112,12 @@ def ablation_pairs(methods: dict[str, list[dict]]) -> list[tuple[str, str, str]]
     """The comparisons the report needs, found from the method specs present."""
     specs = {label: rows[0]["spec"] for label, rows in methods.items()}
 
+    defaults = {"key_axis": "token"}  # result files written before a field existed
+
     def find(**wanted) -> list[str]:
-        return [label for label, spec in specs.items() if all(spec.get(k) == v for k, v in wanted.items())]
+        return [
+            label for label, spec in specs.items() if all(spec.get(k, defaults.get(k)) == v for k, v in wanted.items())
+        ]
 
     pairs = []
     for budget in (0.125, 0.25, 0.5):
@@ -125,16 +129,19 @@ def ablation_pairs(methods: dict[str, list[dict]]) -> list[tuple[str, str, str]]
         with_sinks = [label for label in find(kind=kind, budget=0.25) if specs[label]["n_sink"] > 0]
         for no_sinks in find(kind=kind, budget=0.25, n_sink=0):
             pairs += [(f"attention sinks ({kind})", label, no_sinks) for label in with_sinks]
+    per_token_4 = [label for label in find(kind="quantized", bits=4, key_axis="token") if specs[label]["residual"] > 0]
     for eight in find(kind="quantized", bits=8):
-        pairs += [
-            ("8 vs 4 bits", eight, four) for four in find(kind="quantized", bits=4) if specs[four]["residual"] > 0
-        ]
+        pairs += [("8 vs 4 bits", eight, four) for four in per_token_4]
     for no_residual in find(kind="quantized", bits=4, residual=0):
-        pairs += [
-            ("exact recent tokens (int4)", four, no_residual)
-            for four in find(kind="quantized", bits=4)
-            if specs[four]["residual"] > 0
-        ]
+        pairs += [("exact recent tokens (int4)", four, no_residual) for four in per_token_4]
+    for channel in find(kind="quantized", bits=4, key_axis="channel"):
+        pairs += [("keys per channel vs per token (int4)", channel, four) for four in per_token_4]
+    for budget in (0.125, 0.25, 0.5):
+        for snap in find(kind="snapkv", budget=budget):
+            pairs += [
+                (f"question-aware vs streaming eviction at {budget:.1%}", snap, hh)
+                for hh in find(kind="heavy_hitter", budget=budget, n_sink=4)
+            ]
     return pairs
 
 

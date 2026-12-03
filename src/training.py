@@ -136,7 +136,7 @@ def result_row(task: Task, spec: MethodSpec, engine: Engine, answer) -> dict:
         "error": error_category(task.answer, answer.number, task.distractors, kept),
         "needle_kept": kept, "prompt_tokens": answer.prompt_tokens, "ttft_s": generation.ttft_s,
         "seconds_per_token": generation.seconds_per_token, "peak_cache_bytes": generation.peak_cache_bytes,
-        "full_cache_bytes": full,
+        "final_cache_bytes": generation.final_cache_bytes, "full_cache_bytes": full,
     }  # fmt: skip
 
 

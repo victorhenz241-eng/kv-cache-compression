@@ -203,6 +203,8 @@ def generate(
     (the "no cache" baseline): same output, much slower.
     """
     cache = make_cache()
+    if getattr(cache, "reads_whole_prompt", False):  # e.g. SnapKV decides only after the question
+        chunk_size = prompt_ids.numel()
     started = time.perf_counter()
     logits = prefill(engine, prompt_ids, cache, chunk_size)
     tokens: list[int] = []

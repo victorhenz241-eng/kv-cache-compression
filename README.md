@@ -74,7 +74,7 @@ attention). Its full cache is 12 KB per token in fp16.
 | Engine | `src/engine.py` | Hand-written Qwen2 forward pass: RMSNorm, rotary positions, grouped-query attention over the cache, MLP. Reads the prompt in chunks; after each chunk the cache may evict. Also `generate` (greedy) and `perplexity`. |
 | Cache interface | `models/utils.py` | `KVCache`: stores rotated keys and values, original positions and attention received; `quantize`/`dequantize` with real 4-bit packing. |
 | Full cache, sliding window | `models/baseline.py` | Keep everything, or the first `n_sink` tokens plus the most recent ones. |
-| Heavy hitters, quantized | `models/advanced.py` | Keep sinks, a recent window and the tokens with the most accumulated attention; or keep every token at 8/4 bits except the newest `residual` tokens. |
+| Heavy hitters, SnapKV, quantized | `models/advanced.py` | Keep sinks, a recent window and the tokens with the most accumulated attention; or read the whole prompt and keep what the question (last 32 tokens) attends to (SnapKV); or keep every token at 8/4 bits except the newest `residual` tokens, with keys grouped per token or per channel (KIVI). |
 | Method settings | `src/methods.py` | `MethodSpec`: one plain description of a method; budgets are a share of the prompt length. |
 
 Design choices worth knowing:
@@ -165,7 +165,7 @@ What the results say:
    the fp32 cache (about 59% of an fp16 cache), and perplexity 13.27 vs 13.06.
 2. **4 bits break the model**: 31.7% accuracy, perplexity 47. In 66 of 82 errors the model stops answering and recites
    filler sentences. Keeping the 32 newest tokens exact helps (13.3% to 31.7%, p = 1e-4) but is not enough.
-   Quantizing keys per token is the likely cause; KIVI quantizes keys per channel (future work).
+   Quantizing keys per token is the likely cause; run 3 tests KIVI's per-channel keys.
 3. **Eviction keeps only what is recent.** Sliding windows answer only when the needle is in the kept recent part
    (100% at depth 0.9, 0% at depths 0.1 to 0.5 for a 25% budget). Almost every eviction error is "needle evicted".
 4. **Attention sinks are essential**: without the first 4 tokens the 25% window falls from 20.0% to 0.8% (p = 2e-7),
@@ -226,7 +226,7 @@ report.pdf             technical report
 
 ## 10. Future work
 
-- Per-head eviction, and question-aware selection (SnapKV) instead of accumulated attention.
+- Per-head eviction (one decision per layer here), and question-aware selection that also saves memory while reading.
 - Fused kernels: dequantizing in plain PyTorch makes quantized caches smaller but slower.
 - Combine eviction and quantization.
 - Larger models and longer documents on a GPU; LongBench-style real questions.

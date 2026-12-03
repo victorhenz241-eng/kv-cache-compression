@@ -35,6 +35,11 @@ test:
   - {kind: quantized, bits: 8}
   - {kind: quantized, bits: 4}
   - {kind: quantized, bits: 4, residual: 0}               # ablation: no exact recent tokens
+  # Fixes added after the first run (run 3): decide after reading the question, quantize keys per channel
+  - {kind: snapkv, budget: 0.125}
+  - {kind: snapkv, budget: 0.25}
+  - {kind: snapkv, budget: 0.5}
+  - {kind: quantized, bits: 4, key_axis: channel}
 
 # Same tasks with real Wikipedia text as the haystack (needs `make data`).
 real_text:
@@ -48,6 +53,8 @@ real_text:
     - {kind: window, budget: 0.25}
     - {kind: heavy_hitter, budget: 0.25}
     - {kind: quantized, bits: 4}
+    - {kind: snapkv, budget: 0.25}
+    - {kind: quantized, bits: 4, key_axis: channel}
 
 # Perplexity on real text read in chunks (WikiText-103 if downloaded).
 perplexity:
@@ -62,3 +69,4 @@ perplexity:
     - {kind: heavy_hitter, budget: 0.25}
     - {kind: quantized, bits: 8}
     - {kind: quantized, bits: 4}
+    - {kind: quantized, bits: 4, key_axis: channel}

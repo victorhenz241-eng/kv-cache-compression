@@ -21,6 +21,9 @@ def finished_run(tiny, tmp_path_factory):
         {"kind": "window", "budget": 0.25, "n_sink": 0},
         {"kind": "quantized", "bits": 8, "group_size": 16},
         {"kind": "quantized", "bits": 4, "group_size": 16, "residual": 0},
+        {"kind": "quantized", "bits": 4, "group_size": 16},
+        {"kind": "quantized", "bits": 4, "group_size": 16, "key_axis": "channel"},
+        {"kind": "snapkv", "budget": 0.25, "window": 8},
     ]
     path = root / "c.yaml"
     path.write_text(yaml.safe_dump({**CONFIG, "test": test_methods, "output_dir": str(root / "artifacts")}))
@@ -56,6 +59,8 @@ def test_ablations_pair_the_right_methods(finished_run):
         "attention sinks (window)",
         "8 vs 4 bits",
         "exact recent tokens (int4)",
+        "keys per channel vs per token (int4)",
+        "question-aware vs streaming eviction at 25.0%",
     } <= labels
     assert ("attention sinks (window)", "window 25% sink4", "window 25% sink0") in names
 

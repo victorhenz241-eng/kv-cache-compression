@@ -103,6 +103,8 @@ def summarise(rows: Sequence[dict], full_bytes: Callable[[dict], int]) -> dict:
         "accuracy_ci95": [low, high],
         "memory_vs_full": mean(r["peak_cache_bytes"] / full_bytes(r) for r in rows),
         "peak_cache_mb": mean(r["peak_cache_bytes"] for r in rows) / 2**20,
+        # memory left once the prompt is read; older result files lack it, so fall back to the peak
+        "answering_vs_full": mean(r.get("final_cache_bytes", r["peak_cache_bytes"]) / full_bytes(r) for r in rows),
         "needle_kept": mean(r["needle_kept"] for r in rows),
         "ttft_s": mean(r["ttft_s"] for r in rows),
         "ms_per_token": 1000 * mean(r["seconds_per_token"] for r in rows),

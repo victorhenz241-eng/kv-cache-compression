@@ -3,7 +3,7 @@
 import pytest
 import torch
 
-from models.advanced import HeavyHitterCache, QuantizedCache
+from models.advanced import HeavyHitterCache, QuantizedCache, SnapKVCache
 from models.baseline import FullCache, SlidingWindowCache
 from models.utils import dequantize, quantize
 from src.engine import Engine, generate, perplexity, prefill
@@ -138,3 +138,88 @@ def test_method_specs_reject_impossible_settings_and_build_the_right_cache():
     assert isinstance(MethodSpec("heavy_hitter", 0.5).cache_factory(3, 100)(), HeavyHitterCache)
     assert isinstance(MethodSpec("no_cache").cache_factory(3, 100)(), FullCache)
     assert MethodSpec("quantized", bits=8, group_size=64).label == "int8 g64 r32"
+
+
+def test_snapkv_keeps_what_the_question_looks_at_even_far_back():
+    cache = SnapKVCache(1, budget=12, window=4, pool=1)
+    n = 40
+    cache.append(0, torch.randn(2, n, 32), torch.randn(2, n, 32), torch.arange(n))
+    attention = torch.zeros(4, n, n)
+    attention[:, -4:, 5] = 1.0  # the question (last 4 tokens) looks at token 5
+    attention[:, :-4, 30] = 1.0  # the document itself looks at token 30: must not count
+    cache.observe(0, attention)
+    cache.compress()
+    kept = cache.kept_positions(0).tolist()
+    assert len(kept) == 12 and 5 in kept and kept[-4:] == [36, 37, 38, 39]
+
+
+def test_snapkv_smoothing_keeps_the_neighbours_of_an_important_token():
+    cache = SnapKVCache(1, budget=8, window=2, pool=3)
+    n = 30
+    cache.append(0, torch.randn(2, n, 32), torch.randn(2, n, 32), torch.arange(n))
+    attention = torch.zeros(4, n, n)
+    attention[:, -2:, 10] = 1.0  # one digit of a number gets all the attention
+    cache.observe(0, attention)
+    cache.compress()
+    assert {9, 10, 11} <= set(cache.kept_positions(0).tolist())
+
+
+def test_snapkv_evicts_once_and_then_keeps_every_generated_token():
+    cache = SnapKVCache(1, budget=8, window=2)
+    cache.append(0, torch.randn(2, 20, 32), torch.randn(2, 20, 32), torch.arange(20))
+    cache.observe(0, torch.rand(4, 20, 20))
+    cache.compress()
+    for position in range(20, 25):  # answering
+        cache.append(0, torch.randn(2, 1, 32), torch.randn(2, 1, 32), torch.tensor([position]))
+        cache.observe(0, torch.rand(4, 1, cache.length(0)))
+        cache.compress()
+    assert cache.length(0) == 8 + 5 and cache.kept_positions(0).tolist()[-5:] == [20, 21, 22, 23, 24]
+
+
+def test_snapkv_reads_the_whole_prompt_then_answers_with_a_small_cache(tiny):
+    model, tokenizer = tiny
+    engine = Engine(model)
+    ids = _ids(tokenizer)
+    cache = SnapKVCache(2, budget=48, window=8)
+    generation = generate(engine, ids, lambda: cache, 5, chunk_size=8)
+    assert cache.peak_nbytes >= engine.shape.full_cache_bytes(ids.numel(), 4)  # whole prompt held once
+    assert generation.final_cache_bytes <= engine.shape.full_cache_bytes(48 + 5, 4)
+    with pytest.raises(ValueError):
+        SnapKVCache(1, budget=8, window=8)
+
+
+def test_keys_per_channel_handle_an_outlier_channel_better_than_keys_per_token():
+    torch.manual_seed(0)
+    keys = torch.randn(2, 64, 32)
+    keys[..., 3] *= 40  # one channel with huge values, as in real attention keys
+    errors = {}
+    for axis in ("token", "channel"):
+        cache = QuantizedCache(1, bits=4, group_size=32, residual=0, key_axis=axis)
+        cache.append(0, keys, torch.randn(2, 64, 32), torch.arange(64))
+        restored, _ = cache.keys_values(0)
+        normal = [c for c in range(32) if c != 3]
+        errors[axis] = (restored - keys)[..., normal].abs().mean()
+    assert errors["channel"] < errors["token"] / 3
+
+
+def test_keys_per_channel_move_to_low_precision_in_whole_blocks():
+    cache = QuantizedCache(1, bits=4, group_size=8, residual=4, key_axis="channel")
+    keys = torch.randn(2, 0, 32)
+    for position in range(30):
+        new = torch.randn(2, 1, 32)
+        keys = torch.cat([keys, new], dim=1)
+        cache.append(0, new, torch.randn(2, 1, 32), torch.tensor([position]))
+        restored, values = cache.keys_values(0)
+        assert restored.shape == keys.shape == values.shape[:2] + keys.shape[2:]
+        assert 4 <= cache._keys[0].shape[1] < 4 + 8 or position < 4
+    assert (restored[:, -4:] == keys[:, -4:]).all()  # the newest tokens stay exact
+    with pytest.raises(ValueError):
+        QuantizedCache(1, key_axis="row")
+
+
+def test_new_method_specs_build_their_caches_with_readable_labels():
+    snap = MethodSpec("snapkv", budget=0.25)
+    assert snap.label == "snapkv 25% w32" and isinstance(snap.cache_factory(2, 1000)(), SnapKVCache)
+    channel = MethodSpec("quantized", bits=4, key_axis="channel")
+    assert channel.label == "int4 g32 r32 keys-per-channel"
+    assert channel.cache_factory(2, 1000)().key_axis == "channel"
