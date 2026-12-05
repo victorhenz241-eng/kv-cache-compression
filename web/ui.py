@@ -168,7 +168,6 @@ CSS = """
 .pager .k { display: block; font-size: .75rem; color: %(muted)s; letter-spacing: .08em; text-transform: uppercase; }
 .pager .t { font-family: %(serif)s; color: %(ink)s; font-size: 1.05rem; font-weight: 600; }
 .pager .right { text-align: right; }
-.footer { margin-top: 2rem; padding-top: 1rem; border-top: 1px solid %(rule)s; color: %(muted)s; font-size: .85rem; }
 table.paper { border-collapse: collapse; width: 100%%; font-size: .93rem; margin: .4rem 0 .6rem; background: #fff; }
 table.paper th { text-align: right; font-weight: 600; border-bottom: 1.5px solid %(ink)s; padding: .4rem .55rem; background: %(wash)s; }
 table.paper th:first-child, table.paper td:first-child { text-align: left; }
@@ -330,18 +329,6 @@ def text_table(frame: pd.DataFrame) -> None:
     head = "".join(f"<th>{escape(str(c))}</th>" for c in frame.columns)
     body = "".join("<tr>" + "".join(f"<td>{v}</td>" for v in row) + "</tr>" for row in frame.itertuples(index=False))
     html(f'<table class="paper text"><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table>')
-
-
-def footer() -> None:
-    """Authors, course, sources and a link to the code, at the bottom of every page."""
-    html(
-        '<div class="footer">'
-        f"{' · '.join(store.TEAM)}<br>{store.COURSE}<br>"
-        "Model: Qwen2.5-0.5B-Instruct (Apache 2.0). Text: synthetic haystacks and WikiText-103. "
-        "Every number on this site is read from the saved run, never typed by hand. "
-        f'Code and results: <a href="{store.REPOSITORY}">{store.REPOSITORY.removeprefix("https://")}</a>.'
-        "</div>"
-    )
 
 
 def score_table(

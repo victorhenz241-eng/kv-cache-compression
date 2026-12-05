@@ -27,7 +27,6 @@ REPORT = PROJECT / "report.pdf"
 TITLE = "How much can a language model forget and still answer?"
 SUBTITLE = "Compressing the KV cache of Qwen2.5-0.5B: eviction, quantization and vLLM"
 TEAM = ("Victor Henz",)
-COURSE = "Natural Language Processing · Final project (option 11) · ESSEC & CentraleSupélec"
 REPOSITORY = "https://github.com/victorhenz241-eng/kv-cache-compression"
 
 QWEN = ModelShape(n_layers=24, n_heads=14, n_kv_heads=2, head_dim=64)
