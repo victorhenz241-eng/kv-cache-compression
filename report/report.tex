@@ -1,0 +1,627 @@
+% Technical report for the NLP final project (option 11).
+% Build from this folder:  latexmk -pdf report.tex   (copy report.pdf to the repository root when final)
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[a4paper,margin=2.3cm]{geometry}
+\usepackage{microtype}
+\usepackage{amsmath}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\usepackage{graphicx}
+\usepackage[font=small,labelfont=bf,labelsep=colon]{caption}
+\usepackage{xcolor}
+\usepackage[hidelinks]{hyperref}
+\usepackage{siunitx}
+\sisetup{group-separator={,},group-minimum-digits=4}
+
+\setlength{\parskip}{0pt}
+\renewcommand{\topfraction}{0.9}
+\renewcommand{\bottomfraction}{0.6}
+\renewcommand{\textfraction}{0.08}
+\renewcommand{\floatpagefraction}{0.85}
+\setcounter{topnumber}{3}
+\setcounter{totalnumber}{5}
+\newcommand{\runin}[1]{\textbf{#1}\hspace{0.3em}}
+\newcommand{\todo}[1]{\textcolor{gray}{\textit{[#1]}}}
+
+\begin{document}
+
+% ---- Title block (same layout as the previous reports) -----------------------------------
+\begin{center}
+  {\Large\bfseries How Much Can a Language Model Forget and Still Answer?}\\[0.45em]
+  {\large Compressing the KV cache of a small language model by eviction and quantization}\\[1.2em]
+  Victor Henz\\[0.35em]
+  {\small Natural Language Processing · Final project (option 11) · \todo{Professor's name}\\
+  6 December 2026\\
+  github.com/victorhenz241-eng/kv-cache-compression · kv-cache-lab.streamlit.app}
+\end{center}
+\vspace{0.2em}
+\begin{center}\textbf{Abstract}\end{center}
+\vspace{-0.6em}
+{\small\noindent\begin{minipage}{\linewidth}\setlength{\parindent}{0pt}
+When a language model reads a long document, the keys and values it keeps for every token, its
+\emph{KV cache}, can outgrow the model itself. This report asks how much of that cache a small model
+can forget, or blur, and still answer a question about the document. I wrote the forward pass of
+Qwen2.5-0.5B-Instruct by hand, to control and count every byte of the cache, and compared five
+compression methods with two baselines and the production engine vLLM on 120 needle-in-a-haystack
+questions of 1,000 to 4,000 tokens, with paired significance tests. Rounding to 4 bits with keys
+grouped per channel answers 93.3\% with 18\% of a 32-bit cache (about 36\%
+of a 16-bit one), as accurate as the full cache (91.7\%), while grouping per token falls to 31.7\%.
+At a 25\% budget, eviction that decides while reading drops the answer before the question arrives
+(20.0\%), whereas SnapKV, which waits for the question, reaches 79.2\% once the text is read. Two
+thirds of the 1,082 wrong answers come from an evicted answer, and perplexity barely registers these
+failures. vLLM gives the same verdict on every question, with a first token 40 times faster.
+\end{minipage}}
+\vspace{0.4em}
+
+\section{Introduction}
+
+When a language model reads a text, every layer keeps a \emph{key} and a \emph{value} for every token
+it has seen, so that later tokens can look back at them without recomputing them. This store is the
+\emph{KV cache}, and it grows with every token. For Llama-3.1-8B (Grattafiori et al., 2024), it takes
+128\,kB per token in 16-bit precision: 4.2\,GB for one document of \num{32000} tokens, and about
+34\,GB for eight such documents at once, twice the 16\,GB of the model's weights. When long texts are
+served, the cache rather than the computation decides how much text and how many users fit on a GPU
+(Kwon et al., 2023).
+
+My first decision was the topic. I first proposed a scam-call detector, then followed the
+professor's advice to work on efficient inference with the KV cache and vLLM, a production serving
+engine, which became option 11 of the brief. The question I set out to answer is the following.
+\emph{How much of its KV cache can a language model forget, or blur, and still answer a question about
+a long document?} It breaks into three research questions: for a given memory budget, which way of
+compressing the cache keeps the most correct answers, and at what cost in speed (RQ1); why the
+methods that fail do so (RQ2); and how a hand-written engine compares with a production one (RQ3).
+
+Two ideas guided every decision that followed. First, the cache must be my own: I wrote the model's
+forward pass by hand, so that every method stores exactly what it claims and memory is counted in
+real bytes. Second, every result must be explainable and fair: each question hides its answer at a
+known place, so a failure can be traced to the cache or to the model, and settings are chosen on one
+set of questions and tested once on another. Within what one free GPU allows, one small model,
+documents of up to \num{4000} tokens and one question at a time, I compare five compression methods
+and two baselines on Qwen2.5-0.5B (Section~\ref{sec:method}), report accuracy, memory and speed with
+paired tests (Section~\ref{sec:exp}), and analyse more than a thousand wrong answers
+(Section~\ref{sec:errors}).
+
+\section{Related work}
+
+\runin{Why the cache exists and how models shrink it.} In the transformer (Vaswani et al., 2017),
+every new token attends to the keys and values of all earlier tokens; keeping them between steps,
+rather than recomputing them, is what the KV cache does. Model designers have shrunk this store at
+the source: multi-query attention shares one key-value head across all query heads (Shazeer, 2019),
+and grouped-query attention shares one per group, with quality close to full multi-head attention
+(Ainslie et al., 2023). Qwen2.5 uses the latter (Qwen Team, 2024), so every saving in this report
+comes on top of a cache that is already compact.
+
+\runin{Serving systems.} vLLM stores the cache in fixed-size pages, like virtual memory in an
+operating system, which brings the memory wasted by fragmentation close to zero (Kwon et al., 2023),
+and FlashAttention computes attention without writing the full attention matrix to GPU memory (Dao et
+al., 2022). Both save memory around the cache; neither reduces what each token stores in it, which
+is the question here.
+
+\runin{Eviction.} StreamingLLM keeps the first tokens, which receive a large share of attention
+whatever they contain (\emph{attention sinks}), together with a window of recent tokens, and stays
+stable on streams of millions of tokens (Xiao et al., 2024). H2O keeps recent tokens and the
+\emph{heavy hitters} that have received the most attention so far (Zhang et al., 2023). Both evict
+while the text is still being read. SnapKV waits until the whole prompt, question included, has been
+read, then uses an observation window at its end to choose which earlier tokens each attention head
+keeps (Li et al., 2024). H2O and SnapKV choose per head; my versions make one choice per layer,
+shared by its two key-value heads.
+
+\runin{Quantization.} KIVI found that keys should be quantized per channel and values per token,
+because key outliers sit in a few channels, and stores the cache in 2 bits with the newest tokens in
+full precision (Liu et al., 2024). KVQuant also quantizes keys per channel, and adds quantization
+before the rotary position embedding and non-uniform levels to go below 4 bits (Hooper et al.,
+2024). I test the simplest form of these ideas: uniform 8- and 4-bit rounding with KIVI's exact
+recent window, keys grouped per token or per channel after rotation.
+
+\runin{Evaluation.} Passkey retrieval hides a number in filler text (Mohtashami and Jaggi, 2023), and
+RULER extends needle-in-a-haystack tests with decoys and harder tasks, warning that plain retrieval
+shows only a superficial form of long-context understanding (Hsieh et al., 2024). WikiText-103
+(Merity et al., 2017) is a standard corpus for perplexity. Papers on cache compression often report
+average scores on such benchmarks; this report adds a single harness for every method, real byte
+counts, paired significance tests and a trace of each wrong answer to its cause.
+
+\section{Methodology}
+\label{sec:method}
+
+Every choice in this section serves two aims: compare the ways of handling the cache on equal
+terms, and be able to explain every wrong answer.
+
+\subsection{Data and preprocessing}
+
+\runin{Questions I can explain.} Each question hides a five-digit number, the \emph{needle}, at a
+known depth in a long text of filler sentences, the \emph{haystack}, and then asks for it
+(Mohtashami and Jaggi, 2023; Hsieh et al., 2024). In a pass-key task the needle reads ``The pass
+key is 48152. Remember it.''; in a multi-key task, three decoys give other numbers for other words,
+so the model must keep the right one. Because I know where the answer is, I can check for every
+wrong answer whether the needle was still in the cache. Every combination of task kind, length
+(1,000, 2,000 or 4,000 tokens), depth (0.1 to 0.9, five levels) and question position (after the
+text only, or before and after) appears twice in the test set (120 questions) and once in a validation set of 60 built from
+another seed, so no test question is ever used to choose a setting.
+
+\runin{Real text.} Synthetic filler is predictable, so two checks use WikiText-103 (Merity et al.,
+2017), cut into sentences after removing headings, very short or long sentences and the corpus's
+special spacing: 20 more questions per method with Wikipedia sentences as the haystack (2,000
+tokens), and the \emph{perplexity} of 8 passages of \num{2048} tokens, which measures how surprised
+the model is by each next word.
+
+\runin{Prompt and scoring.} The prompt uses Qwen's chat format: the document, the question and
+``Answer with the number only.'' The model answers greedily in at most 24 tokens, and an answer is
+right only if its first number is exactly the expected one.
+
+\subsection{Model and cache methods}
+
+\runin{The model.} I use Qwen2.5-0.5B-Instruct (Qwen Team, 2024), small enough to run every
+experiment on one free GPU. Its 14 query heads share 2 key-value heads of 64 numbers each, a design
+called grouped-query attention (Ainslie et al., 2023), so over its 24 layers the cache stores 24\,kB
+per token in 32-bit precision.
+
+\runin{My own forward pass.} In libraries such as Hugging Face Transformers, the cache is managed
+inside the model code. To decide exactly what is stored, and to count it in bytes, I rewrote the
+forward pass of Qwen2 by hand; Hugging Face only provides the weights. On the real weights, this
+engine gives the same output scores as the library (largest gap 0.0 on four prompts) and the same
+greedy generations, once a repetition penalty in Qwen's default settings is switched off. It runs
+in 32-bit precision so that this comparison is exact, so every memory share in this report is a
+share of a 32-bit cache.
+
+\runin{Five compression methods and two baselines.} Each method decides what the cache keeps after
+each step (Table~\ref{tab:methods}, Figure~\ref{fig:strips}). Eviction methods keep a fixed share
+of the prompt, their \emph{budget}: 12.5\%, 25\% or 50\%.
+
+\begin{table}[!htbp]
+\centering
+\caption{The cache methods compared}
+\label{tab:methods}
+\small
+\begin{tabularx}{\linewidth}{@{}l Y l l@{}}
+\toprule
+Method & What the cache keeps & Settings & Source \\
+\midrule
+Full cache & Every token, exact & -- & Reference \\
+No cache & Nothing: the whole text is recomputed at every step & -- & Speed floor \\
+Sliding window & The first tokens (\emph{attention sinks}) and the most recent ones & 4 sinks (tuned) & Xiao et al. (2024) \\
+Heavy hitters (H2O) & The sinks, recent tokens, and the tokens that have received the most attention so far & Half for recent (tuned) & Zhang et al. (2023) \\
+SnapKV & After reading the whole prompt, the tokens that its last 32 tokens (question, instruction, end of the chat format) attend to most, and those 32 & Window 32, pooling 7 & Li et al. (2024) \\
+8-bit, 4-bit & Every token, each number rounded to 256 or 16 levels; the 32 newest stay exact & Groups of 32 (tuned) & Liu et al. (2024) \\
+4-bit, keys per channel & As 4-bit, but each key channel shares one scale across 32 tokens & Groups of 32 & Liu et al. (2024) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.86\linewidth]{figures/method_strips.pdf}
+\caption{What each method still holds when the question is asked, for a 60-token prompt and a 25\%
+budget. A cartoon of the rules, not the real model. Produced by the workflow
+(\texttt{report/make\_figures.py}).}
+\label{fig:strips}
+\end{figure}
+
+\runin{How rounding works.} In a quantized cache, a group $g$ of 32 numbers stores only its minimum
+and a step size $s$, and each number $x$ is replaced by a small whole number:
+\begin{equation}
+  s = \frac{\max_g x - \min_g x}{2^{b} - 1}, \qquad
+  \hat{x} = \min_g x + s \cdot \operatorname{round}\!\left(\frac{x - \min_g x}{s}\right),
+\end{equation}
+where $b$ is 8 or 4 bits. By default, a group is the 32 channels of one token. In the per-channel
+variant, a group is one key channel across 32 consecutive tokens, so that channels with very large
+values get a scale of their own.
+
+
+\subsection{Training procedure and hyperparameters}
+
+No weights are learned: the model stays frozen, and the only fitting is the choice of three
+settings on the 60 validation questions at a 25\% budget: the number of sinks of the window (4 or
+16), the share of the heavy-hitter budget kept for recent tokens (0.25, 0.5 or 0.75), and the group
+size of 4-bit quantization (32 or 64). The best validation accuracy wins, ties going to the first
+value listed. This picked 4 sinks (tied with 16 at 20.0\%), a recent share of 0.5 (tied with 0.75 at
+20.0\%) and groups of 32 (21.7\% against 16.7\%). These scores are low and often tied, so tuning
+carried little information. The two methods added after the first full run, SnapKV and per-channel
+keys, keep their papers' settings untuned. Seeds are fixed: 13 for the run, 1001 for validation and
+2002 for test.
+
+\subsection{Implementation details}
+
+\runin{Reading in chunks.} The prompt is read 256 tokens at a time. The window and heavy hitters
+evict after each chunk, so they never hold the whole document, but their peak memory includes the
+chunk being read: a 25\% budget peaks near 39\%. SnapKV evicts once, after the whole prompt.
+
+\runin{Positions and memory.} Keys are stored after their rotary position encoding is applied (Su et
+al., 2024), so a kept token keeps its true position when its neighbours are evicted, and one eviction
+decision is shared by the heads of a layer. Memory counts the keys and values, the 16-bit scales and
+minimums of quantized caches, and the attention scores heavy hitters must keep. Two 4-bit codes share
+one byte, so savings are measured in bytes, not computed from a formula. I record the peak and the
+memory left while answering, which differ only for SnapKV.
+
+\section{Experiments}
+\label{sec:exp}
+
+\subsection{Setup}
+
+\runin{Runs and measures.} Every result comes from one Tesla T4 GPU on Google Colab (15\,GB), one
+question at a time. The full experiment ran once, in about 45 minutes; SnapKV and per-channel keys
+ran later on the same tasks and seeds, so every comparison stays paired. For each method I record
+accuracy with a 95\% interval, peak memory and memory while answering, the share of the needle still
+cached at the end, the time to the first token and the time per next token.
+
+\runin{Is a difference real?} Every method answers the same questions, so I compare two methods
+question by question with an exact McNemar test (McNemar, 1947): only the questions where exactly
+one is right carry information, and if the methods were equally good each would favour either with
+probability one half. Intervals come from resampling the 120 outcomes \num{2000} times (Efron and
+Tibshirani, 1993). With about 30 tests in this report, I read only $p < 0.001$ as strong evidence, a
+threshold that survives a Bonferroni correction ($0.05/30 \approx 0.0017$).
+
+\runin{Two baselines and a production reference.} The \emph{full cache} is the reference for accuracy and memory. \emph{No
+cache} recomputes the whole text at every step; it is the floor for speed, run on 20 short questions
+only. \emph{vLLM} 0.34 (Kwon et al., 2023), the production serving engine, answered the same 120
+prompts on the same GPU in 16-bit precision, as a reference for an optimised engine.
+
+\subsection{Results}
+
+Table~\ref{tab:main} and Figure~\ref{fig:main} support four observations.
+
+\begin{table}[!htbp]
+\centering
+\caption{Results on the 120 test questions, by method}
+\label{tab:main}
+\small
+\setlength{\tabcolsep}{4.5pt}
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+Method & Correct [95\% interval] & Peak memory & Answering & ms/token & $p$ vs full \\
+\midrule
+Full cache & 91.7\% [86.7--96.7] & 100\% & 100\% & 38 & -- \\
+\addlinespace
+8-bit & \textbf{93.3\%} [89.1--97.5] & 29\% & 29\% & 60 & 0.5 \\
+4-bit & 31.7\% [23.3--40.8] & 17\% & 17\% & 66 & $<$0.001 \\
+4-bit, keys per channel & \textbf{93.3\%} [88.3--97.5] & \textbf{18\%} & \textbf{18\%} & 51 & 0.5 \\
+\addlinespace
+SnapKV 50\% & 90.8\% [85.8--95.8] & 100\% & 50\% & 38 & 1 \\
+SnapKV 25\% & 79.2\% [71.7--86.7] & 100\% & 25\% & 38 & $<$0.001 \\
+SnapKV 12.5\% & 51.7\% [43.3--60.8] & 100\% & 13\% & 38 & $<$0.001 \\
+\addlinespace
+Window 50\% & 54.2\% [45.8--63.3] & 64\% & 64\% & 42 & $<$0.001 \\
+Window 25\% & 20.0\% [13.3--27.5] & 39\% & 39\% & 43 & $<$0.001 \\
+Window 12.5\% & 19.2\% [12.5--26.7] & 27\% & 27\% & 42 & $<$0.001 \\
+\addlinespace
+H2O 50\% & 19.2\% [12.5--26.7] & 64\% & 64\% & 44 & $<$0.001 \\
+H2O 25\% & 20.0\% [13.3--27.5] & 39\% & 39\% & 44 & $<$0.001 \\
+H2O 12.5\% & 0.0\% [0.0--0.0] & 27\% & 27\% & 44 & $<$0.001 \\
+\bottomrule
+\end{tabular}
+\par\smallskip
+\parbox{\linewidth}{\footnotesize\textit{Note.} Memory as a share of the full 32-bit cache; ``Answering'' is the memory left while answering. Peak memory
+of the window and H2O includes the 256-token chunk being read. $p$: exact McNemar test against the
+full cache on the same questions. Bold: the best methods that are as accurate as the full cache.}
+\end{table}
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=\linewidth]{figures/main_results.pdf}
+\caption{(a) Accuracy against memory while answering, with its 95\% interval; a hollow dot joined by
+a dashed line is SnapKV's peak while reading. (b) Accuracy by needle position at a 25\% budget (24
+questions per point); the window, drawn as a wide band, and H2O give identical results. Produced by
+the workflow (\texttt{report/make\_figures.py}).}
+\label{fig:main}
+\end{figure}
+
+\runin{Observation 1: rounding costs nothing, if it is done the right way.} The 8-bit cache answers
+93.3\% of the questions with 29\% of the memory, against 91.7\% for the full cache. The two extra right
+answers are within noise ($p = 0.5$): 8-bit is as accurate, not more. At 4 bits, the result depends
+entirely on how numbers are grouped (Figure~\ref{fig:main}a, left). With one scale per token,
+accuracy falls to 31.7\%; with keys sharing a scale per channel, as in KIVI (Liu et al., 2024), it
+returns to 93.3\% with 18\% of the memory. Same bits, almost the same memory, a gap of 62 points
+($p < 0.001$). KIVI explains this by a few key channels with very large values, which stretch a scale
+shared within a token and crush the other channels; my results are consistent with this, though I
+did not measure the channel values myself.
+
+\runin{Observation 2: streaming eviction keeps only the end of the text.} The window and H2O decide
+what to drop while they read, before the question arrives. At a 25\% budget, both answer every
+question whose needle sits near the end (depth 0.9) and none of the others (Figure~\ref{fig:main}b).
+Accumulated attention does not help: at a 50\% budget, H2O answers 19.2\% against 54.2\% for the
+plain window ($p < 0.001$). H2O spends half of its budget on the tokens that have received the most
+attention, and these do not include the needle, so its recent part covers only a quarter of the text,
+against half for the window. H2O therefore answers only when the needle is in the last quarter
+(95.8\% at depth 0.9, 0\% elsewhere), while the window still finds it at depths 0.5 and 0.7 (75.0\%
+and 95.8\%).
+
+\runin{Observation 3: letting the question choose fixes eviction, at a price.} SnapKV, which reads
+the whole prompt before deciding, answers 51.7\%, 79.2\% and 90.8\% at budgets of 12.5\%, 25\% and
+50\%, against 0.0\%, 20.0\% and 19.2\% for H2O ($p < 0.001$ at every budget). At 50\% it matches the
+full cache ($p = 1$). The price is the peak: the whole prompt sits in memory once while it is read, so
+SnapKV saves memory only while answering. It also works better on longer texts: at 25\%, it answers
+62.5\% of the 1,000-token questions and 92.5\% of the 4,000-token ones. One likely reason is that the
+32 tokens of the question always take part of the budget: about an eighth of it at 1,000 tokens, but
+only a thirtieth at 4,000.
+
+\runin{Observation 4: perplexity hides the problem, and real text gives the same verdicts.} Evicting
+three quarters of the text barely changes perplexity on Wikipedia, from 13.06 with the full cache to
+13.63 (H2O) and 13.91 (window), while retrieval falls from 91.7\% to 20\%. Only per-token 4-bit
+stands out (47.0). On the 20 questions hidden in Wikipedia text, the full cache, SnapKV 25\% and
+per-channel 4-bit answer all 20, while the 25\% window, H2O and per-token 4-bit answer 20 to 25\%,
+each significantly below the full cache ($p < 0.001$) despite the small sample.
+
+\subsection{Ablations}
+
+Each ablation switches one idea off and compares, on the same questions, with the method that keeps
+it (Table~\ref{tab:ablations}).
+
+\begin{table}[!htbp]
+\centering
+\caption{Ablations: one idea switched off at a time}
+\label{tab:ablations}
+\small
+\begin{tabular}{@{}llccc@{}}
+\toprule
+Idea tested & Comparison & With & Without & $p$ \\
+\midrule
+Attention sinks, window & Window 25\%, with or without the first 4 tokens & 20.0\% & 0.8\% & $<$0.001 \\
+Attention sinks, H2O & H2O 25\%, with or without the first 4 tokens & 20.0\% & 20.0\% & 1 \\
+Exact recent tokens & 4-bit, with or without the 32 newest tokens exact & 31.7\% & 13.3\% & $<$0.001 \\
+Keys per channel & 4-bit, keys per channel or per token & 93.3\% & 31.7\% & $<$0.001 \\
+Bits & 8-bit against 4-bit, both per token & 93.3\% & 31.7\% & $<$0.001 \\
+Following attention & H2O against window, 50\% budget & 19.2\% & 54.2\% & $<$0.001 \\
+Asking the question first & SnapKV against H2O, 25\% budget & 79.2\% & 20.0\% & $<$0.001 \\
+\bottomrule
+\end{tabular}
+\par\smallskip
+\parbox{\linewidth}{\footnotesize\textit{Note.} ``With'' is the method that has the idea. Exact McNemar
+tests on the 120 test questions. The full list of 12 ablations is in \texttt{artifacts/main/results.md}.}
+\end{table}
+
+The window collapses without its first four tokens, as StreamingLLM reports (Xiao et al., 2024);
+H2O does not need them explicitly, presumably because they collect so much attention that it keeps
+them anyway. Two factors of the test grid matter as well: asking the question before the document
+too lifts the full cache from 83.3\% to 100\% and SnapKV 25\% from 71.7\% to 86.7\%, while document
+length hardly changes the window and H2O, which keep a fixed share of any text.
+
+\subsection{Speed and the production reference}
+
+Compression is not free in time with a hand-written engine. Eviction costs 42 to 44\,ms per token
+against 38 for the full cache, and quantized caches 51 to 66\,ms, because they rebuild every number
+at every step; SnapKV adds 0.3 to 0.4\,s before the first token to score and select. Without any
+cache, each token takes 351\,ms, nine times longer. vLLM gives the same verdict as my full cache on all 120 questions (91.7\%,
+$p = 1$), with a first token in 24\,ms instead of 0.97\,s and 6.8\,ms per next token instead of 38.
+The gap comes from fused GPU kernels, a paged cache and 16-bit numbers (Kwon et al., 2023), not from
+the cache logic compared here.
+
+\section{Error analysis}
+\label{sec:errors}
+
+Across the 16 test runs, the methods gave \num{1082} wrong answers. They are not independent, since
+every run answers the same 120 questions, but because each question hides its answer at a known
+place, every wrong answer can be traced to a cause, not only counted.
+
+\subsection{Five kinds of mistakes}
+
+Each wrong answer is put in one of five categories by code, checking the causes from the most to
+the least specific; the first that applies wins (Table~\ref{tab:categories}). A needle counts as
+evicted when less than half of its tokens are still cached at the end, averaged over layers.
+Section~\ref{sec:review} checks how far this rule can be trusted.
+
+\begin{table}[!htbp]
+\centering
+\caption{The five kinds of mistakes, over all \num{1082} wrong answers}
+\label{tab:categories}
+\small
+\begin{tabularx}{\linewidth}{@{}l Y r r@{}}
+\toprule
+Category & Rule, in the order applied & Count & Share \\
+\midrule
+Needle evicted & Less than half of the needle's tokens are still in the cache & 719 & 66\% \\
+No number & The reply contains no number & 169 & 16\% \\
+A decoy's number & The reply gives the number of another word (multi-key tasks) & 56 & 5\% \\
+Digits corrupted & The number is at most two edits away from the right one & 73 & 7\% \\
+Needle kept, wrong & Any other wrong number, with the needle still cached & 65 & 6\% \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Quantitative breakdown}
+
+Figure~\ref{fig:errors} shows the mistakes of every run, and three facts stand out.
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.94\linewidth]{figures/errors_by_method.pdf}
+\caption{Wrong answers of each test run, by category, from most to fewest. Produced by the workflow
+(\texttt{report/make\_figures.py}).}
+\label{fig:errors}
+\end{figure}
+
+\runin{Each family fails in its own way.} Two thirds of all mistakes are an evicted needle, almost
+all from the window and H2O (96 of 96 for the 25\% window, 93 of 96 for H2O at 25\%). In 66 of the 82
+mistakes of per-token 4-bit, the needle is fully cached yet the reply contains no number. SnapKV's
+typical mistake is a number that is almost right (56 of its 94 mistakes).
+
+\runin{The good methods add no mistake of their own.} Every mistake of the full cache, 8-bit and
+per-channel 4-bit is a decoy's number (10, 8 and 8), and the 8 questions that each compressed cache
+gets wrong are all among the 10 that the full cache gets wrong: at these settings, compression
+creates no new error.
+
+\runin{Decoys are a weakness of the model, not of the cache.} Of the 56 decoy errors, 50 come from
+questions asked only after the document. All 10 mistakes of the full cache are multi-key questions of
+this kind: it answers 20 of these 30, and all 90 of the others. Reading four similar sentences before
+knowing which word is asked about, the model sometimes reports the wrong one.
+
+\subsection{Failure modes, with examples}
+
+Table~\ref{tab:examples} shows typical wrong answers, copied from the result files.
+
+\begin{table}[!htbp]
+\centering
+\caption{Typical wrong answers, as written by the model}
+\label{tab:examples}
+\small
+\begin{tabularx}{\linewidth}{@{}l l Y r@{}}
+\toprule
+Method & Expected & The model wrote & Needle kept \\
+\midrule
+H2O 25\% & 95634 & ``9'' & 29\% \\
+Window 25\% & 88951 & ``1'' & 0\% \\
+4-bit & 66680 & ``The morning train describes stories from the past for anyone who asks.'' & 100\% \\
+4-bit & 76099 & ``The pass key? The pass key? The pass key? The pass key? \dots'' & 100\% \\
+Window 25\%, no sinks & 89532 & ``The answer is the number.'' & 100\% \\
+SnapKV 25\% & 40646 & ``40644'' & 87\% \\
+SnapKV 25\% & 48881 & ``4881'' & 76\% \\
+Full cache & 26360 & ``54568'' (the number of another word) & 100\% \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\runin{Forgetting.} When the needle is evicted, the model rarely invents a full number. In 476 of the
+719 evictions it writes a single digit and stops, as if it knew a number was expected but no longer
+had it. In 119 of these 476 cases the digit is the right first digit, about a quarter, against one
+chance in nine, and these are the cases where more of the needle survives (a median of 29\% of its
+tokens still cached, against 4\% when the digit is wrong): fragments of the needle still reach the
+answer.
+
+\runin{Losing the thread.} Per-token 4-bit breaks the model's behaviour, not only its memory: the
+needle is fully cached, yet of its 66 replies without a number, 35 repeat a phrase in a loop and 23
+recite a filler sentence from the document, as if the question had been lost. The damage grows with
+the text: it answers 27 of the 40 questions of 1,000 tokens, 11 of 2,000 and none of 4,000, probably
+because more of the cache is rounded. The window without its sinks fails the same way: with the
+needle cached, it writes empty replies or repeats the instruction (Table~\ref{tab:examples}).
+
+\runin{Almost right.} SnapKV keeps most of the needle and recovers most of the number. In 50 of its
+56 corrupted numbers, only the last digit is wrong; in the other 6, a digit is missing. A median of
+70\% of the needle is still cached in these cases (50 to 97\%), which suggests that the end of the
+number is often the part its selection drops: its 7-token smoothing raises the score of a token's
+neighbours but does not guarantee that they are kept, so keeping them explicitly is a fix worth
+testing.
+
+\subsection{Checking the categories}
+\label{sec:review}
+
+A rule nobody checks is only an assumption. I drew 120 wrong answers across every method and
+category, at least two per pair (seed 2026), and read each one with its question, expected number,
+decoys and share of the needle still cached. The review was done with the help of an AI assistant,
+and I re-checked 20 of the answers myself, agreeing with all 20. The automatic category was
+confirmed for 111 of the 120 (92.5\%). All 9 changes come from one category, ``needle kept, wrong''
+(9 of the 12 sampled), which holds only 6\% of the errors; weighted by the size of each category, the
+rule agrees with the review on about 95\% of all errors. The 9 changes follow three patterns. Five are \emph{half-evicted needles}: with only half
+of the needle left, the model writes the first digit and stops, an eviction that the 50\% threshold
+calls kept; the same pattern fits most of the 35 ``needle kept, wrong'' mistakes of H2O at 50\%
+(median 55\% kept, 30 single-digit replies). Two are \emph{corrupted decoys} under 4-bit without exact
+recent tokens, a decoy's number with a digit dropped. Two are \emph{repetition loops} such as
+``88888888\dots'', which contain a number but are not an attempt at the answer.
+I kept the automatic rule for every count, since changing it after reading the test answers would
+tune it on the test set. The review shows its bias instead: it slightly undercounts evictions, so the
+true share of evicted needles is a little above 66\%.
+
+\section{Discussion}
+\label{sec:discussion}
+
+\runin{What the results say.} One idea explains most of them: a fact can only be retrieved if what
+the cache keeps of it is still exact enough to read. What is kept matters more than how much. At
+4 bits, per-token and per-channel keys use almost the same memory (17\% and 18\%) and are 62 points
+apart; at a 25\% budget, eviction loses 71.7 points when it cannot see the question and 12.5 when
+it can. Two thirds of all mistakes are evicted needles, while the 8-bit and per-channel 4-bit caches,
+which keep every token, add no mistake of their own. For someone serving long documents, this
+suggests an order: quantize first, with keys per channel; evict only once the question is known,
+accepting that the cache is full while the text is read; and test on the task itself, since
+at a 25\% budget perplexity moved by at most 7\% where retrieval fell by 72 points.
+
+\runin{Limitations.} Option 11 of the brief asks for models of 1 to 13 billion parameters, contexts
+of 512 to 32,000 tokens, batched requests of different lengths, and datasets such as LongBench or
+CNN/DailyMail scored with ROUGE. This study covers one model of 0.5 billion parameters, texts of
+1,000 to 4,000 tokens, one question at a time and synthetic retrieval tasks, so its numbers should
+not be carried to larger models, longer texts or summaries without testing; that SnapKV does better
+on longer texts suggests its lead over streaming eviction would grow, but I did not measure it. Four
+further limits concern the measures. Memory shares are counted from the size of the stored tensors,
+not read from the GPU, and leave out the full-precision copy that a quantized cache rebuilds for one
+layer at each step. They are shares of a 32-bit cache: against the 16-bit cache that servers
+actually use, 8-bit takes about 58\% and per-channel 4-bit about 36\%. Speeds come from a 32-bit
+hand-written engine, so quantized caches are slower here, while KIVI's own kernels raise throughput
+by allowing larger batches (Liu et al., 2024). And with 120 questions, 95\% intervals are up to 18
+points wide; several eviction runs sit at the same 20\%, the questions with the needle at depth 0.9,
+so equal scores there mean that both methods hit the same floor, not that they are equally good.
+My H2O and SnapKV also choose per layer rather than per head. Finally, SnapKV and per-channel keys
+were added after the first run showed how H2O and per-token 4-bit failed on the test questions; I
+used the papers' settings without tuning, but the choice of these two methods was informed by the
+test set.
+
+\runin{Ethical considerations.} A compressed cache fails quietly. SnapKV's typical mistake is a
+number one digit away from the right one, with nothing in the reply to signal it, and perplexity
+barely moves; in a document assistant, that is a wrong figure the user has no reason to doubt.
+Anyone deploying compression should therefore test retrieval on their own documents. The benefit is
+cheaper long-document answers: one GPU serves more users or longer texts, with less energy per
+answer, although the saving may be spent on serving more requests rather than on using less energy.
+No personal data was used: the haystacks are generated or taken from WikiText-103 (CC BY-SA), and
+Qwen2.5-0.5B-Instruct is released under Apache 2.0. Every experiment ran on one free GPU, about
+45 minutes per full run.
+
+\runin{Lessons learned.} Checking my engine against the library before any experiment caught a
+repetition penalty in Qwen's default settings, which would have made the two disagree for reasons
+unrelated to the cache. Treating each collapse as a question, not a score, led from the two worst
+failures to the best quantized cache and the best eviction method; but those follow-up methods should
+have been judged on a second set of questions kept aside, which I will plan from the start next time.
+Reading a sample of wrong answers by hand showed where the automatic categories were biased, which
+no count would have revealed.
+
+\section{Conclusion and future work}
+
+This report asked how much of its KV cache a small language model can forget, or blur, and still
+answer a question about a long document. On Qwen2.5-0.5B, the answer is: four fifths of a 32-bit
+cache with no measurable loss if its numbers are rounded the right way, and half of it if tokens
+are chosen once the question is known.
+
+\runin{Answers to the research questions.} For RQ1, with a quarter of the memory or less, 4-bit
+keys grouped per channel answer 93.3\% of the questions (18\% of a 32-bit cache, about 36\% of a
+16-bit one) and SnapKV 79.2\% (25\%, while answering only), whereas the sliding window answers
+20.0\% even with 39\%; 8-bit is as
+accurate as the full cache with 29\%. In my engine, the window and H2O cost 4 to 6\,ms more per
+token, quantized caches 13 to 28\,ms more, and SnapKV 0.3 to 0.4\,s more before the first token.
+For RQ2, evicted needles make up two thirds of all mistakes: streaming eviction drops the answer
+before the question arrives. Per-token 4-bit breaks the model's behaviour although the answer is
+cached, and SnapKV most often loses the last digit of a number it otherwise keeps. For RQ3, vLLM
+gives the same verdict on all 120 questions (91.7\%) with a first token about 40 times faster and
+each next token 5.6 times faster, most likely thanks to its kernels, paging and 16-bit numbers
+rather than to anything in the cache logic compared here.
+
+\runin{Future work.} The error analysis points to three next steps. First, fix SnapKV's two
+weaknesses: keep the neighbours of every token it selects, which could recover the truncated
+numbers, and, when the question comes before the document, score tokens while reading, which would
+remove its reading peak. Second, combine SnapKV with per-channel 4-bit keys, since they act on
+different things: which tokens are kept, and how each is stored. Third, test the conclusions where
+option 11 points and this study could not go: models of 1 to 13 billion parameters, contexts of up
+to 32,000 tokens, batched requests, tasks such as LongBench or summaries scored with ROUGE, and
+memory read from the GPU inside a production engine such as vLLM.
+
+\runin{Reproducibility and use of AI.} Every number in this report is read from the result files in
+\texttt{artifacts/main} of the repository; \texttt{make experiments} rebuilds them on one GPU (test
+seed 2002, validation seed 1001), and \texttt{report/make\_figures.py} draws the figures. The code,
+the website and drafts of this report were written with an AI coding agent (Claude, Anthropic),
+which also ran the experiments in my Colab session. I directed the project, reviewed and can explain
+each decision (logged in \texttt{docs/LOG.md}), checked 20 of the reviewed error categories myself,
+and reviewed and validated every section of this report.
+
+\section*{References}
+\small
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.25em}
+\newcommand{\bib}[1]{\hangindent=1.2em\hangafter=1 #1\par}
+\bib{Ainslie, J., Lee-Thorp, J., de Jong, M., Zemlyanskiy, Y., Lebr\'on, F., and Sanghai, S. (2023). GQA: Training generalized multi-query transformer models from multi-head checkpoints. In \emph{Proceedings of EMNLP 2023}, pages 4895--4901.}
+\bib{Dao, T., Fu, D.~Y., Ermon, S., Rudra, A., and R\'e, C. (2022). FlashAttention: Fast and memory-efficient exact attention with IO-awareness. In \emph{Advances in Neural Information Processing Systems 35 (NeurIPS 2022)}.}
+\bib{Efron, B. and Tibshirani, R.~J. (1993). \emph{An Introduction to the Bootstrap}. Chapman \& Hall.}
+\bib{Grattafiori, A., Dubey, A., Jauhri, A., et al. (2024). The Llama 3 herd of models. arXiv:2407.21783.}
+\bib{Hooper, C., Kim, S., Mohammadzadeh, H., Mahoney, M.~W., Shao, Y.~S., Keutzer, K., and Gholami, A. (2024). KVQuant: Towards 10 million context length LLM inference with KV cache quantization. In \emph{Advances in Neural Information Processing Systems 37 (NeurIPS 2024)}.}
+\bib{Hsieh, C.-P., Sun, S., Kriman, S., Acharya, S., Rekesh, D., Jia, F., Zhang, Y., and Ginsburg, B. (2024). RULER: What's the real context size of your long-context language models? In \emph{Conference on Language Modeling (COLM 2024)}.}
+\bib{Kwon, W., Li, Z., Zhuang, S., Sheng, Y., Zheng, L., Yu, C.~H., Gonzalez, J.~E., Zhang, H., and Stoica, I. (2023). Efficient memory management for large language model serving with PagedAttention. In \emph{Proceedings of the 29th Symposium on Operating Systems Principles (SOSP 2023)}.}
+\bib{Li, Y., Huang, Y., Yang, B., Venkitesh, B., Locatelli, A., Ye, H., Cai, T., Lewis, P., and Chen, D. (2024). SnapKV: LLM knows what you are looking for before generation. In \emph{Advances in Neural Information Processing Systems 37 (NeurIPS 2024)}.}
+\bib{Liu, Z., Yuan, J., Jin, H., Zhong, S., Xu, Z., Braverman, V., Chen, B., and Hu, X. (2024). KIVI: A tuning-free asymmetric 2bit quantization for KV cache. In \emph{Proceedings of the 41st International Conference on Machine Learning (ICML 2024)}, PMLR 235, pages 32332--32344.}
+\bib{McNemar, Q. (1947). Note on the sampling error of the difference between correlated proportions or percentages. \emph{Psychometrika}, 12(2):153--157.}
+\bib{Merity, S., Xiong, C., Bradbury, J., and Socher, R. (2017). Pointer sentinel mixture models. In \emph{International Conference on Learning Representations (ICLR 2017)}.}
+\bib{Mohtashami, A. and Jaggi, M. (2023). Landmark attention: Random-access infinite context length for transformers. In \emph{Advances in Neural Information Processing Systems 36 (NeurIPS 2023)}.}
+\bib{Qwen Team (2024). Qwen2.5 technical report. arXiv:2412.15115.}
+\bib{Shazeer, N. (2019). Fast transformer decoding: One write-head is all you need. arXiv:1911.02150.}
+\bib{Su, J., Ahmed, M., Lu, Y., Pan, S., Bo, W., and Liu, Y. (2024). RoFormer: Enhanced transformer with rotary position embedding. \emph{Neurocomputing}, 568:127063.}
+\bib{Vaswani, A., Shazeer, N., Parmar, N., Uszkoreit, J., Jones, L., Gomez, A.~N., Kaiser, {\L}., and Polosukhin, I. (2017). Attention is all you need. In \emph{Advances in Neural Information Processing Systems 30 (NIPS 2017)}.}
+\bib{Xiao, G., Tian, Y., Chen, B., Han, S., and Lewis, M. (2024). Efficient streaming language models with attention sinks. In \emph{International Conference on Learning Representations (ICLR 2024)}.}
+\bib{Zhang, Z., Sheng, Y., Zhou, T., Chen, T., Zheng, L., Cai, R., Song, Z., Tian, Y., R\'e, C., Barrett, C., Wang, Z., and Chen, B. (2023). H$_2$O: Heavy-hitter oracle for efficient generative inference of large language models. In \emph{Advances in Neural Information Processing Systems 36 (NeurIPS 2023)}, pages 34661--34710.}
+
+\end{document}
