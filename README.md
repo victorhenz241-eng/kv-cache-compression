@@ -8,8 +8,8 @@ for efficient transformer inference*. Individual project by Victor Henz.
 When a language model reads a text, every layer stores a **key** and a **value** vector for every token it has
 seen, so that later tokens can look back at them (attention) without recomputing them. This store is the
 **KV cache**. It grows by one entry per token and per layer, and on long documents it, rather than computation,
-is what limits how many users a GPU can serve and how long a document can be. For Llama-3-8B it is 128 KB per
-token in fp16, so 4 GB for a 32,000-token document.
+is what limits how many users a GPU can serve and how long a document can be. For Llama-3.1-8B it is 128 KB per
+token in fp16, so 4.2 GB for a 32,000-token document.
 
 This project asks how much of that memory can be dropped or squeezed before the model stops answering correctly.
 It compares six ways of handling the cache on Qwen2.5-0.5B-Instruct: the **full cache** (reference), **no cache**
