@@ -12,6 +12,9 @@ headingFont = "'Source Serif 4', Georgia, 'Times New Roman', serif"
 baseRadius = "3px"
 showWidgetBorder = true
 
+[client]
+toolbarMode = "viewer"
+
 [browser]
 gatherUsageStats = false
 

@@ -36,8 +36,9 @@ def render() -> None:
         "decision",
         "<p>Keys are stored <b>after</b> the rotary position encoding is applied. A kept token therefore "
         "keeps its true position when others around it are evicted, and no method needs to recompute "
-        "anything. The prompt is read in chunks of 256 tokens, and eviction happens between chunks, "
-        "so the cache never holds the whole document at once.</p>",
+        "anything. The prompt is read in chunks of 256 tokens. The streaming eviction methods (sliding window, "
+        "heavy hitters) evict between chunks, so they never hold the whole document at once; SnapKV and the "
+        "quantized caches do hold it, at full or reduced precision.</p>",
     )
     st.markdown(
         "Two families of compression follow from this picture: **keep fewer tokens** (eviction) or **keep every token with fewer bits** (quantization)."
@@ -107,13 +108,16 @@ def render() -> None:
     kind = c1.selectbox(
         "Method", ["window", "heavy_hitter", "snapkv", "quantized"], format_func=lambda k: store.FAMILY[k]
     )
-    budget = c2.slider("Memory budget", 0.1, 0.6, 0.25, 0.05)
+    if kind == "quantized":
+        budget = 1.0
+        c2.caption("**Memory budget**: not used. Every token is kept; memory falls through fewer bits.")
+    else:
+        budget = c2.slider("Memory budget", 0.1, 0.6, 0.25, 0.05)
     needle = c3.slider("Position of the needle", 3, 52, 25)
-    ui.html(_strip(kind, 60, budget, needle))
+    ui.html(_key(kind) + _strip(kind, 60, budget, needle))
     ui.caption(
         "Figure 3.1",
-        "Teal: kept. Pale: kept but rounded. Black: the question. Orange outline: the needle. The "
-        "attention pattern is a cartoon of what we measured, not the real model.",
+        "One box per token. The attention pattern is a cartoon of what we measured, not the real model.",
     )
     notes = {
         "window": "Only a needle near the end survives.",
@@ -122,6 +126,21 @@ def render() -> None:
         "quantized": "Nothing is dropped; everything except the newest tokens is blurred.",
     }
     ui.callout(notes[kind])
+
+
+def _key(kind: str) -> str:
+    """The legend of the token strip, listing only what this method can show."""
+    items = [("background:" + ui.ACCENT, "kept")]
+    if kind == "quantized":
+        items = [("background:" + ui.ACCENT, "kept exactly"), ("background:#8FC0C4", "kept but rounded")]
+    else:
+        items += [("box-shadow:inset 0 0 0 1px #C9C6BD", "evicted"), ("background:" + ui.INK, "the question")]
+    items.append(("outline:2px solid #C2410C;outline-offset:1px;background:transparent", "the needle"))
+    return (
+        '<div class="strip-key">'
+        + "".join(f'<span><i style="{css}"></i>{label}</span>' for css, label in items)
+        + "</div>"
+    )
 
 
 def _strip(kind: str, n: int, budget: float, needle: int) -> str:

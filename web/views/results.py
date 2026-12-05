@@ -37,20 +37,24 @@ def render() -> None:
     )
     frame = t[(ablations | ~t.ablation) & (t.kind != "no_cache")].reset_index()
     frame["tag"] = ui.merge_labels(frame, memory, "accuracy")
+    frame["where"] = ui.place_labels(frame, memory, "accuracy")
     families = list(dict.fromkeys(frame.family))
     base = alt.Chart(frame).encode(
         x=alt.X(
-            f"{memory}:Q", title="Memory (% of the full cache), smaller is better", scale=alt.Scale(domain=[0, 105])
+            f"{memory}:Q",
+            title="Memory (% of the full cache), smaller is better",
+            scale=alt.Scale(domain=[0, 105], nice=False),
         ),
         y=alt.Y("accuracy:Q", title="Correct answers (%)", scale=alt.Scale(domain=[0, 100])),
     )
     scale = ui.family_scale(families)
+    legend = alt.Legend(title=None, orient="top", direction="horizontal", symbolOpacity=1, symbolType="circle")
     chart = alt.layer(
         base.mark_rule(strokeWidth=2, opacity=0.35).encode(
-            y="low:Q", y2="high:Q", color=alt.Color("family:N", scale=scale, legend=None)
+            y="low:Q", y2="high:Q", color=alt.Color("family:N", scale=scale, legend=legend)
         ),
         base.mark_circle(size=140, opacity=1).encode(
-            color=alt.Color("family:N", scale=scale, legend=alt.Legend(title=None)),
+            color=alt.Color("family:N", scale=scale, legend=legend),
             tooltip=[
                 alt.Tooltip("name:N", title="method"),
                 alt.Tooltip("accuracy:Q", format=".1f", title="correct (%)"),
@@ -60,7 +64,7 @@ def render() -> None:
                 alt.Tooltip("p:Q", format=".2g", title="p vs full"),
             ],
         ),
-        base.mark_text(align="left", dx=9, fontSize=11, color=ui.MUTED).encode(text="tag:N"),
+        *ui.point_labels(base),
     ).properties(height=400)
     st.altair_chart(chart, width="stretch")
     ui.caption(
@@ -76,14 +80,21 @@ def render() -> None:
             "ms": "ms per token",
         }
     )
+    as_good = frame.set_index("name").apply(lambda r: r.kind == "full" or r.p >= 0.05, axis=1)
     ui.score_table(
         table.sort_values("Correct (%)", ascending=False),
         list(table.columns),
         tie_margin=0.0,
         higher_is_better=("Correct (%)",),
         formats={"ms per token": ".0f", "Peak memory (%)": ".0f", "Memory answering (%)": ".0f"},
+        eligible=as_good,
     )
-    ui.caption("Table 4.1", "<b>Highlighted</b>: best of the column. Memory is a share of the full fp32 cache.")
+    ui.caption(
+        "Table 4.1",
+        "<b>Highlighted</b>: best of the column among the methods as accurate as the full cache "
+        "(McNemar p ≥ 0.05), so a method that saves memory by failing is not highlighted. "
+        "Memory is a share of the full fp32 cache.",
+    )
 
     ui.section(PAGE, "s4-2")
     for number, (title, text) in enumerate(_findings(t), 1):
@@ -101,7 +112,7 @@ def render() -> None:
             ("heavy_hitter", {"budget": 0.25}),
             ("snapkv", {"budget": 0.25}),
             ("quantized", {"bits": 8}),
-            ("quantized", {"bits": 4}),
+            ("quantized", {"bits": 4, "key_axis": "channel"}),
         )
     ]
     picks = st.multiselect(
@@ -121,9 +132,14 @@ def render() -> None:
             n: "dashed" if [family[m] for m in names[: names.index(n)]].count(family[n]) else "solid" for n in names
         }
         frame["line"] = frame.name.map(dashed)
+        # a method whose line repeats an earlier one is drawn thin on top of it; the earlier one becomes a wide band
+        series = {n: tuple(frame[frame.name == n].sort_values("depth").accuracy.round(1)) for n in names}
+        under = {n for i, n in enumerate(names) for m in names[i + 1 :] if series[m] == series[n]}
+        frame["width"] = frame.name.map(lambda n: 7.0 if n in under else 2.2)
+        frame["order"] = frame.name.map(lambda n: 0 if n in under else 1)
         lines = (
             alt.Chart(frame)
-            .mark_line(point=alt.OverlayMarkDef(size=55, filled=True), strokeWidth=2.2)
+            .mark_line(point=alt.OverlayMarkDef(size=55, filled=True), strokeCap="round")
             .encode(
                 x=alt.X(
                     "depth:Q",
@@ -139,6 +155,8 @@ def render() -> None:
                 strokeDash=alt.StrokeDash(
                     "line:N", scale=alt.Scale(domain=["solid", "dashed"], range=[[1, 0], [6, 4]]), legend=None
                 ),
+                strokeWidth=alt.StrokeWidth("width:Q", scale=None, legend=None),
+                order=alt.Order("order:Q"),
                 tooltip=["name", "depth", alt.Tooltip("accuracy:Q", format=".0f")],
             )
             .properties(height=320)
@@ -146,7 +164,9 @@ def render() -> None:
         st.altair_chart(lines, width="stretch")
         ui.caption(
             "Figure 4.2",
-            "Each point averages 24 questions. Colour is the method family; a second method of the same family is dashed.",
+            "Each point averages 24 questions. Colour is the method family; a second method of the same family is "
+            "dashed. Where two methods give identical results, the first is drawn as a wide band under the second "
+            "(the 25% window and heavy hitters both answer only at depth 0.9).",
         )
 
     ui.section(PAGE, "s4-4")
@@ -162,7 +182,7 @@ def render() -> None:
                 f"{t.loc[b, 'accuracy']:.1f}%",
                 store.p_text(store.p_between(a, b)),
             )
-            for name, a, b in pairs
+            for name, a, b in [(_ablation_name(n), a, b) for n, a, b in pairs]
         ]
         ui.text_table(pd.DataFrame(rows, columns=["Ablation", "A", "B", "Correct A", "Correct B", "McNemar"]))
         ui.caption(
@@ -182,10 +202,12 @@ def render() -> None:
             higher_is_better=("Correct (%)",),
             formats={"Peak memory (%)": ".0f"},
         )
-        ui.caption(
-            "Table 4.3",
-            "Real text behaves like synthetic text: the full cache answers everything, compressed methods 20 to 25%.",
-        )
+        perfect = real[real.accuracy >= 99.95]
+        others = real[real.accuracy < 99.95]
+        text = "Real text confirms the synthetic results. Every question right: " + " · ".join(perfect.name)
+        if not others.empty:
+            text += f". {others.accuracy.min():.0f} to {others.accuracy.max():.0f}% right: " + " · ".join(others.name)
+        ui.caption("Table 4.3", text + ".")
     ppl = pd.DataFrame(store.run()["perplexity"])
     if not ppl.empty:
         ppl = ppl.groupby("method", sort=False)["perplexity"].mean().reset_index()
@@ -234,25 +256,27 @@ def render() -> None:
         )
 
     ui.section(PAGE, "s4-7")
-    speed = t[~t.ablation].reset_index()
-    bars = (
+    speed = t[~t.ablation].reset_index().sort_values("ms")
+    limit = 10 * (int(speed[speed.kind != "no_cache"].ms.max()) // 10 + 2)
+    speed["shown"] = speed.ms.clip(upper=limit)
+    speed["label"] = [f"{m:.0f}" + (" (off the scale)" if m > limit else "") for m in speed.ms]
+    x = alt.X(
+        "shown:Q",
+        title="Milliseconds per generated token (our engine, T4), lower is faster",
+        scale=alt.Scale(domain=[0, limit]),
+    )
+    y = alt.Y("name:N", sort=list(speed.name), title=None, axis=alt.Axis(labelColor=ui.INK, labelFontSize=12))
+    colour = alt.Color("family:N", scale=ui.family_scale(list(dict.fromkeys(speed.family))), legend=None)
+    bars = alt.layer(
         alt.Chart(speed)
         .mark_bar(height=14, cornerRadiusEnd=2)
-        .encode(
-            x=alt.X(
-                "ms:Q",
-                title="Milliseconds per generated token (our engine, T4), lower is faster",
-                scale=alt.Scale(type="log"),
-            ),
-            y=alt.Y("name:N", sort="x", title=None, axis=alt.Axis(labelColor=ui.INK, labelFontSize=12)),
-            color=alt.Color("family:N", scale=ui.family_scale(list(dict.fromkeys(speed.family))), legend=None),
-            tooltip=["name", alt.Tooltip("ms:Q", format=".0f")],
-        )
+        .encode(x=x, y=y, color=colour, tooltip=["name", alt.Tooltip("ms:Q", format=".1f")]),
+        alt.Chart(speed).mark_text(align="left", dx=4, fontSize=11, color=ui.MUTED).encode(x=x, y=y, text="label:N"),
     )
     st.altair_chart(bars.properties(height=alt.Step(24)), width="stretch")
     ui.caption(
         "Figure 4.4",
-        "Log scale. Without a cache every token re-reads the whole text. Our quantized caches are slower, "
+        "Without a cache every token re-reads the whole text (its bar is cut at the edge). Our quantized caches are slower, "
         "not faster: they rebuild the numbers at every step, which fused GPU code would avoid.",
     )
 
@@ -263,7 +287,7 @@ def render() -> None:
         "- **Attention is a poor guide while reading.** Early tokens collect attention from every later "
         "token, so accumulated attention favours the start, not the needle.\n"
         "- **How you round matters more than how much.** 8 bits, and 4 bits with keys scaled per channel, are "
-        "indistinguishable from the full cache; 4 bits with one scale per token break the model entirely.\n"
+        "indistinguishable from the full cache; 4 bits with one scale per token break the model badly.\n"
         "- **Perplexity hides the problem.** Evicting three quarters of the text barely moves perplexity "
         "but destroys retrieval: an average over next words is not a test of memory."
     )
@@ -328,11 +352,28 @@ def _findings(t: pd.DataFrame) -> list[tuple[str, str]]:
     elif hh25:
         out.append(("Letting the question choose: pending.", "SnapKV results appear here once run 3 finishes."))
     if int4:
-        text = f"{a(int4):.1f}% correct; in most errors the model stops answering and recites filler sentences."
+        text = (
+            f"With one scale per token, 4-bit answers only {a(int4):.1f}%: in most errors the model stops "
+            "answering and recites filler sentences."
+        )
         if channel:
             text += (
-                f" Sharing key scales per channel (KIVI) gives {a(channel):.1f}% "
-                f"({store.p_text(store.p_between(channel, int4))})."
+                f" Sharing key scales per channel (KIVI) brings it to {a(channel):.1f}% "
+                f"({store.p_text(store.p_between(channel, int4))}), level with the full cache"
+                + (f" ({store.p_text(store.p_between(channel, full))})." if full else ".")
             )
-        out.append(("4 bits break the model.", text))
+        out.append(("At 4 bits, how you round decides everything.", text))
     return out
+
+
+def _ablation_name(name: str) -> str:
+    """Plain wording for the report's ablation labels ("attention sinks (heavy_hitter)", "at 25.0%")."""
+    for old, new in (
+        ("heavy_hitter", "heavy hitters"),
+        ("(int4)", "(4-bit)"),
+        ("25.0%", "25%"),
+        ("50.0%", "50%"),
+        ("int4", "4-bit"),
+    ):
+        name = name.replace(old, new)
+    return name[:1].upper() + name[1:]

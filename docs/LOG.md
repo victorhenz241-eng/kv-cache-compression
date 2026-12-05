@@ -66,3 +66,18 @@ tokens (tied with 0.75), group size 32 for 4-bit (21.7% vs 16.7% on validation).
 | 27 | Run 3 restarted on a fresh Colab T4 after the first session was shut down; only the 4 new methods ran (resumable files) | Same tasks and seeds, so every comparison stays paired |
 | 28 | Report both fixes as confirmed: per-channel 4-bit 93.3% (vs 31.7% per token, p = 2e-20); SnapKV 25% 79.2% and 50% 90.8% (vs 20.0% and 19.2% for heavy hitters) | The two failure explanations from run 2 were right; the fixes are the papers' settings, untuned |
 | 29 | The reviewed error sample stays the 120 drawn from run 2 | It measures the automatic rule; adding run 3's errors would not change what is being measured |
+
+## Submission (4 December 2026)
+
+| # | Decision | Why |
+| --- | --- | --- |
+| 30 | No video; the submission is the GitHub link posted on the course website | The professor's instruction |
+
+## Website review (5 December 2026)
+
+| # | Decision | Why |
+| --- | --- | --- |
+| 31 | Read the whole site as a first-time reader and fix what it found: two places showed per-token 4-bit at 93% instead of 31.7% (the method lookup returned the per-channel run), a stale real-text caption, an empty speed chart (log scale on bars), overlapping chart labels, a missing colour legend | A reader must never see a number that contradicts the tables |
+| 32 | The overview figure plots memory while answering, with the peak while reading as a hollow dot | Plotting only the peak put SnapKV next to the full cache and hid what it saves |
+| 33 | Table highlights only among methods as accurate as the full cache (McNemar p >= 0.05) | Otherwise per-token 4-bit was highlighted for saving memory by failing |
+| 34 | Speed chart on a linear scale, the no-cache bar cut at the edge with its value written | A log scale made the 1.3 to 1.7x slowdown of quantized caches hard to read |

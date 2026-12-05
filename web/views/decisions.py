@@ -36,7 +36,8 @@ STAGES = [
     ),
     (
         "Methods",
-        "Five published families on one harness, then two published fixes for the failures run 2 revealed (SnapKV, per-channel keys).",
+        "Full cache and no cache as baselines; sliding window, heavy hitters and 8/4-bit quantization on one harness; "
+        "then two published fixes for the failures run 2 revealed (SnapKV, per-channel keys).",
         "Inventing a new method: more novel, but the course values understanding and fair comparison over novelty.",
         "Fixes were chosen after seeing the test results; they are evaluated with their papers' settings, untuned, to limit that bias.",
     ),
@@ -64,15 +65,19 @@ def render() -> None:
     runs = list(dict.fromkeys(run for run, *_ in log))
     events = [
         (
-            "Nov 2026",
+            "24 November 2026",
             "Topic changed",
             "Scam-call detection dropped for KV cache compression, on the professor's advice.",
         )
     ]
     for run in runs:
-        match = re.match(r"(Run \d+) \((.*?)\): (.*)", run)
-        date, what = (match[2], f"{match[1]}: {match[3]}") if match else ("", run)
-        events.append((date, what, f"{sum(x[0] == run for x in log)} decisions logged, from {_first(log, run)}."))
+        match = re.match(r"(.*?) \((\d+ \w+ \d{4})\)(?:: (.*))?$", run)
+        if match:
+            date, what = match[2], f"{match[1]}: {match[3]}" if match[3] else match[1]
+        else:
+            date, what = "", run
+        count = sum(x[0] == run for x in log)
+        events.append((date, what, f"{count} decision{'s' if count > 1 else ''} logged: {_first(log, run)}."))
     ui.html(
         '<div class="timeline">'
         + "".join(
@@ -97,4 +102,6 @@ def render() -> None:
 
 def _first(log: list, run: str) -> str:
     numbers = [int(n) for r, n, *_ in log if r == run]
-    return f"decision {min(numbers)} to {max(numbers)}" if numbers else "none"
+    if not numbers:
+        return "none"
+    return f"decision {min(numbers)}" if min(numbers) == max(numbers) else f"decisions {min(numbers)} to {max(numbers)}"

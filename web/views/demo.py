@@ -47,10 +47,11 @@ CSS = f"""
   .badge.good {{ background: #e8f5ea; color: {GOOD}; }}
   .badge.bad {{ background: #fbeaea; color: {BAD}; }}
   .demo-doc {{ border: 1px solid #DAD8D1; background: #fff; border-radius: 4px; padding: 1rem 1.1rem; max-height: 22rem; overflow-y: auto;
-         font-size: 0.92rem; line-height: 1.75; color: {INK}; }}
+         font-size: 0.92rem; line-height: 1.75; color: {INK}; margin-bottom: 2rem; }}
   .demo-doc .gone {{ color: #b8b5b2; text-decoration: line-through; text-decoration-color: #d6d3d1; }}
   .demo-doc .part {{ color: #8a8582; }}
-  .demo-doc .needle {{ background: #E3EEEE; border-radius: 2px; box-shadow: 0 0 0 1px {ACCENT}; }}
+  .demo-doc .needle {{ background: #E3EEEE; border-radius: 3px; outline: 1.5px solid {ACCENT}; outline-offset: 1px;
+         padding: 0 1px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }}
   .legend span {{ margin-right: 1.2rem; font-size: 0.85rem; color: {MUTED}; }}
 </style>
 """
@@ -111,17 +112,38 @@ def method_spec(choice: str, budget: float, n_sink: int) -> MethodSpec:
     return MethodSpec(kind, budget=budget, n_sink=n_sink)
 
 
+def needle_share(result: FreeAnswer, needle: str | None) -> float | None:
+    """Share of the needle's tokens still in the cache at the end, averaged over layers."""
+    text = "".join(result.document_tokens)
+    start = text.find(needle) if needle else -1
+    if start < 0:
+        return None
+    shares, cursor = [], 0
+    for piece, share in zip(result.document_tokens, result.kept_share, strict=True):
+        if start <= cursor < start + len(needle):
+            shares.append(share)
+        cursor += len(piece)
+    return sum(shares) / len(shares) if shares else None
+
+
 def document_html(result: FreeAnswer, needle: str | None) -> str:
     """The document with each token styled by how much of it the cache kept."""
     text, spans, cursor = "".join(result.document_tokens), [], 0
     needle_start = text.find(needle) if needle else -1
     needle_end = needle_start + len(needle) if needle_start >= 0 else -1
+    inside = False
     for piece, share in zip(result.document_tokens, result.kept_share, strict=True):
         css = [] if share >= 0.999 else (["gone"] if share <= 0.001 else ["part"])
-        if needle_start <= cursor < needle_end:
-            css.append("needle")
+        in_needle = needle_start <= cursor < needle_end
+        if in_needle and not inside:
+            spans.append('<span class="needle">')  # one outline around the whole needle sentence
+        elif inside and not in_needle:
+            spans.append("</span>")
+        inside = in_needle
         cursor += len(piece)
         spans.append(f'<span class="{" ".join(css)}">{html.escape(piece)}</span>' if css else html.escape(piece))
+    if inside:
+        spans.append("</span>")
     return f'<div class="demo-doc">{"".join(spans)}</div>'
 
 
@@ -136,7 +158,7 @@ def answer_card(title: str, result: FreeAnswer, expected: str | None) -> str:
 
 def controls() -> tuple[MethodSpec, bool]:
     """Method, budget and comparison controls."""
-    choice = st.radio("Cache method", list(METHODS), index=2, horizontal=True)
+    choice = st.radio("Cache method", list(METHODS), index=2, horizontal=True, key="method")
     budget, n_sink = 1.0, 4
     if METHODS[choice] in ("window", "heavy_hitter", "snapkv"):
         left, right = st.columns([3, 1])
@@ -166,6 +188,18 @@ def show_results(
     columns[0].markdown(answer_card("With the chosen cache", main, expected), unsafe_allow_html=True)
     if full:
         columns[1].markdown(answer_card("With the full cache", full, expected), unsafe_allow_html=True)
+    kept = needle_share(main, needle)
+    if expected and kept is not None and first_number(main.text) != expected:
+        if kept < 0.5:
+            why = f"Only {kept:.0%} of the needle sentence is still in the cache: the answer was evicted before the question."
+        else:
+            why = (
+                f"{kept:.0%} of the needle sentence is still in the cache, yet the model did not read the number back."
+            )
+        hint = " Try SnapKV with the same budget: it chooses what to keep after reading the question."
+        ui.callout(
+            why + (hint if METHODS.get(st.session_state.get("method", ""), "") in ("window", "heavy_hitter") else "")
+        )
     st.write("")
     full_bytes = engine.shape.full_cache_bytes(
         main.prompt_tokens + len(main.generation.token_ids), engine.dtype.itemsize
@@ -176,10 +210,16 @@ def show_results(
         f"{main.generation.peak_cache_bytes / 2**20:.1f} MB",
         f"{main.generation.peak_cache_bytes / full_bytes:.0%} of full",
         delta_color="off",
+        delta_arrow="off",
     )
     b.metric("Time to first token", f"{main.generation.ttft_s:.2f} s")
     c.metric("Per next token", f"{1000 * main.generation.seconds_per_token:.0f} ms")
     d.metric("Model size", f"{engine.n_parameters() / 1e6:,.0f} M parameters")
+    st.caption(
+        "The first answer after the site starts also loads the model, so its time to first token is higher. "
+        "Peak cache: the window and heavy hitters also hold the 256-token chunk being read, so on a short "
+        "document they sit above the budget; SnapKV holds the whole prompt once before it evicts."
+    )
     st.markdown("### What the cache still remembers at the end")
     st.markdown(
         '<div class="legend"><span>kept in every layer</span><span class="part" style="color:#8a8582">kept in some layers</span>'

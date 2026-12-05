@@ -56,8 +56,8 @@ def render() -> None:
     depth = st.slider("Where the needle is hidden (0 = start, 1 = end)", 0.1, 0.9, 0.5, 0.2)
     sentences = synthetic_sentences(12, 7)
     parts = [html.escape(s) for s in sentences]
-    parts.insert(round(depth * len(parts)), "<mark>The special magic number is 48152. Remember it.</mark>")
-    ui.html(f'<div class="doc">{" ".join(parts)}<br><br><b>Question.</b> What is the special magic number?</div>')
+    parts.insert(round(depth * len(parts)), "<mark>The pass key is 48152. Remember it.</mark>")
+    ui.html(f'<div class="doc">{" ".join(parts)}<br><br><b>Question.</b> What is the pass key?</div>')
     ui.caption("Figure 2.1", "A shortened pass-key task. Real tasks are 1,000, 2,000 or 4,000 tokens long.")
     ui.text_table(
         pd.DataFrame(

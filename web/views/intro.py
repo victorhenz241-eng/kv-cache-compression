@@ -46,13 +46,14 @@ def render() -> None:
         "for every word in every layer, the <i>KV cache</i>, so that later words can look back. "
         "This memory grows with the text and soon outweighs the model itself. We rewrite the forward "
         "pass of Qwen2.5-0.5B by hand, check it against the reference implementation (identical "
-        "outputs), and compare five ways to shrink the cache on 120 needle-in-a-haystack questions, "
+        "outputs), and compare five ways to shrink the cache (sliding window, heavy hitters, SnapKV, 8-bit and "
+        "4-bit quantization) against the full cache on 120 needle-in-a-haystack questions, "
         "real Wikipedia text and perplexity, with paired significance tests. "
         f"<b>Rounding beats forgetting.</b> 8-bit keys and values keep {store.pct(store.value(int8, 'accuracy'))} "
         f"of answers right (full cache: {store.pct(store.value(full, 'accuracy'))}) with "
         f"{store.pct(store.value(int8, 'peak'), 0)} of the memory, while keeping a quarter of the words, "
-        f"by recency or by attention, answers only {store.pct(store.value(window, 'accuracy'), 0)} to "
-        f"{store.pct(store.value(hh, 'accuracy'), 0)}: the needle is gone before the question arrives."
+        f"by recency or by attention, answers only {_range(store.value(window, 'accuracy'), store.value(hh, 'accuracy'))}"
+        ": the needle is gone before the question arrives."
         f"{snap_text}{channel_text} vLLM, the production engine, gives the same answers as our engine, far faster.</p></div>"
     )
     ui.stats(
@@ -96,28 +97,35 @@ def render() -> None:
             {"model": model, "part": "KV cache", "GB": cache},
             {"model": model, "part": "Weights", "GB": weights},
         ]
+    frame = pd.DataFrame(rows)
+    frame["limit"] = 15.0
+    base = alt.Chart(frame)
+    bars = base.mark_bar(height=18, cornerRadiusEnd=2).encode(
+        y=alt.Y("part:N", title=None, axis=alt.Axis(labelColor=ui.INK, labelFontSize=12)),
+        x=alt.X("GB:Q", title="Memory (GB)"),
+        color=alt.Color(
+            "part:N",
+            scale=alt.Scale(domain=["KV cache", "Weights"], range=[ui.ACCENT, "#B5B9BF"]),
+            legend=None,
+        ),
+        tooltip=["model", "part", alt.Tooltip("GB:Q", format=".2f")],
+    )
+    gpu = base.mark_rule(strokeDash=[4, 3], color="#C2410C", strokeWidth=1.5).encode(
+        x=alt.X("limit:Q", title="Memory (GB)")
+    )
     chart = (
-        alt.Chart(pd.DataFrame(rows))
-        .mark_bar(height=18, cornerRadiusEnd=2)
-        .encode(
-            y=alt.Y("part:N", title=None, axis=alt.Axis(labelColor=ui.INK, labelFontSize=12)),
-            x=alt.X("GB:Q", title="Memory (GB)"),
-            row=alt.Row("model:N", title=None, header=alt.Header(labelAngle=0, labelAlign="left", labelFontWeight=600)),
-            color=alt.Color(
-                "part:N",
-                scale=alt.Scale(domain=["KV cache", "Weights"], range=[ui.ACCENT, "#B5B9BF"]),
-                legend=None,
-            ),
-            tooltip=["model", "part", alt.Tooltip("GB:Q", format=".2f")],
+        alt.layer(bars, gpu)
+        .properties(height=60, width=270)
+        .facet(
+            row=alt.Row("model:N", title=None, header=alt.Header(labelAngle=0, labelAlign="left", labelFontWeight=600))
         )
-        .properties(height=60)
     )
     with right:
-        st.altair_chart(chart, width="stretch")
+        st.altair_chart(chart, width="content")
     ui.caption(
         "Figure 1.1",
         "Cache size = 2 (key and value) × layers × key-value heads × head size × tokens × bytes per number, "
-        "times the number of people served. A free Colab GPU has 15 GB.",
+        "times the number of people served. The dashed line is the 15 GB of a free Colab GPU.",
     )
     ui.box(
         "definition",
@@ -152,14 +160,15 @@ def render() -> None:
 
     ui.section(PAGE, "s1-4")
     st.markdown(
-        "Each dot is one method on the same 120 questions: memory used (left is smaller) against correct "
-        "answers (up is better). The best methods sit top left."
+        "Each dot is one method on the same 120 questions: memory used while answering (left is smaller) "
+        "against correct answers (up is better). The best methods sit top left."
     )
     st.altair_chart(_overview(t), width="stretch")
     ui.caption(
         "Figure 1.2",
-        "Peak cache memory as a share of the full fp32 cache, against accuracy with its 95% bootstrap "
-        "interval. Ablations and the no-cache speed baseline are left out; see Results.",
+        "Memory while answering, as a share of the full fp32 cache, against accuracy with its 95% bootstrap "
+        "interval. A hollow dot joined by a dashed line is the peak while reading: SnapKV reads the whole "
+        "prompt before it evicts. Ablations and the no-cache speed baseline are left out; see Results.",
     )
     best = t[~t.ablation & ~t.kind.isin(["full", "no_cache"])].sort_values("accuracy", ascending=False)
     ui.box(
@@ -168,9 +177,9 @@ def render() -> None:
         f"<li>Best compressed method: <b>{best.iloc[0]['name']}, {best.iloc[0]['accuracy']:.1f}%</b> "
         f"correct with {best.iloc[0]['peak']:.0f}% of the memory.</li>"
         f"<li>Keeping a quarter of the words: <b>{store.pct(store.value(window, 'accuracy'), 0)}</b> (window) "
-        f"and <b>{store.pct(store.value(hh, 'accuracy'), 0)}</b> (attention-guided).</li>"
+        f"and <b>{store.pct(store.value(hh, 'accuracy'), 0)}</b> (heavy hitters, H2O).</li>"
         f"<li>4-bit numbers: <b>{store.pct(store.value(store.find(kind='quantized', bits=4), 'accuracy'), 0)}</b> with "
-        "one scale per token (the model stops answering), "
+        "one scale per token (the model often stops answering), "
         f"<b>{store.pct(store.value(store.find(kind='quantized', bits=4, key_axis='channel'), 'accuracy'), 0)}</b> with "
         "keys scaled per channel.</li>"
         "</ul>",
@@ -180,8 +189,9 @@ def render() -> None:
     st.markdown(
         "- **A transparent engine.** About 150 lines replace the library's attention, checked to give "
         "identical outputs, so the cache is ours to change.\n"
-        "- **Five methods, one harness.** Full cache, no cache, sliding window with attention sinks, "
-        "heavy hitters, SnapKV and 8/4-bit quantization share the same tasks, budget and memory counter.\n"
+        "- **Five compression methods and two baselines, one harness.** Sliding window with attention sinks, "
+        "heavy hitters (H2O), SnapKV, 8-bit and 4-bit quantization, against the full cache and no cache, share "
+        "the same tasks, budget and memory counter.\n"
         "- **Every error explained.** Five automatic error categories, checked by hand on a sample.\n"
         "- **Results that led to fixes.** Run 2 showed why two methods failed; run 3 tests the published "
         "fixes (SnapKV, per-channel keys) on the same questions.\n"
@@ -189,27 +199,48 @@ def render() -> None:
     )
 
 
+def _range(a: float | None, b: float | None) -> str:
+    """Write "about 20%" when two rounded percentages agree, "18% to 22%" when they do not."""
+    if a is None or b is None:
+        return store.pct(a if b is None else b, 0)
+    low, high = sorted((round(a), round(b)))
+    return f"about {low}%" if low == high else f"{low}% to {high}%"
+
+
 def _overview(t: pd.DataFrame) -> alt.Chart:
+    """Accuracy against memory while answering; a hollow dot marks a higher peak while reading."""
     frame = t[~t.ablation & (t.kind != "no_cache")].reset_index()
-    frame["tag"] = ui.merge_labels(frame, "peak", "accuracy")
-    families = list(dict.fromkeys(frame.family))
-    base = alt.Chart(frame).encode(
-        x=alt.X(
-            "peak:Q", title="Peak memory (% of the full cache), smaller is better", scale=alt.Scale(domain=[0, 105])
-        ),
-        y=alt.Y("accuracy:Q", title="Correct answers (%)", scale=alt.Scale(domain=[0, 100])),
+    frame["tag"] = ui.merge_labels(frame, "answering", "accuracy")
+    reading = frame[frame.peak - frame.answering > 1]
+    frame["where"] = ui.place_labels(
+        frame, "answering", "accuracy", lines=list(zip(reading.answering, reading.peak, reading.accuracy, strict=True))
     )
-    colour = alt.Color("family:N", scale=ui.family_scale(families), legend=alt.Legend(title=None))
-    bars = base.mark_rule(strokeWidth=2, opacity=0.35).encode(
-        y="low:Q", y2="high:Q", color=alt.Color("family:N", scale=ui.family_scale(families), legend=None)
+    families = list(dict.fromkeys(frame.family))
+    scale = ui.family_scale(families)
+    x = alt.X(
+        "answering:Q",
+        title="Memory while answering (% of the full cache), smaller is better",
+        scale=alt.Scale(domain=[0, 105], nice=False),
+    )
+    y = alt.Y("accuracy:Q", title="Correct answers (%)", scale=alt.Scale(domain=[0, 100]))
+    base = alt.Chart(frame).encode(x=x, y=y)
+    legend = alt.Legend(title=None, orient="top", direction="horizontal", symbolOpacity=1, symbolType="circle")
+    intervals = base.mark_rule(strokeWidth=2, opacity=0.35).encode(
+        y="low:Q", y2="high:Q", color=alt.Color("family:N", scale=scale, legend=legend)
+    )
+    peaks = alt.Chart(reading).encode(y=y, color=alt.Color("family:N", scale=scale, legend=legend))
+    links = peaks.mark_rule(strokeDash=[3, 3], strokeWidth=1.2, opacity=0.6).encode(x=x, x2="peak:Q")
+    hollow = peaks.mark_point(size=90, filled=False, strokeWidth=1.5, opacity=0.8).encode(
+        x=alt.X("peak:Q", scale=alt.Scale(domain=[0, 105], nice=False)),
+        tooltip=["name", alt.Tooltip("peak:Q", format=".0f", title="peak while reading (%)")],
     )
     dots = base.mark_circle(size=140, opacity=1).encode(
-        color=colour,
+        color=alt.Color("family:N", scale=scale, legend=legend),
         tooltip=[
             "name",
             alt.Tooltip("accuracy:Q", format=".1f", title="correct (%)"),
-            alt.Tooltip("peak:Q", format=".0f", title="memory (%)"),
+            alt.Tooltip("answering:Q", format=".0f", title="memory while answering (%)"),
+            alt.Tooltip("peak:Q", format=".0f", title="peak memory (%)"),
         ],
     )
-    labels = base.mark_text(align="left", dx=9, fontSize=11, color=ui.MUTED).encode(text="tag:N")
-    return alt.layer(bars, dots, labels).properties(height=380)
+    return alt.layer(intervals, links, hollow, dots, *ui.point_labels(base)).properties(height=380)

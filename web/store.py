@@ -59,6 +59,14 @@ def short_name(spec: dict) -> str:
     return name + (", no exact tail" if spec.get("residual") == 0 else "")
 
 
+def display_name(method: str) -> str:
+    """Readable name for a method string as saved in the result files ("int4 g32 r0" -> "4-bit, no exact tail")."""
+    for rows in run()["test"].values():
+        if rows[0].get("method") == method:
+            return short_name(rows[0]["spec"])
+    return method
+
+
 def is_ablation(spec: dict) -> bool:
     """Variants that switch one idea off (no sinks, no exact recent tokens)."""
     return spec.get("n_sink") == 0 and spec["kind"] in ("window", "heavy_hitter") or spec.get("residual") == 0
@@ -130,6 +138,8 @@ def find(stage: str = "test", **wanted) -> str | None:
     """Label of the first method whose spec matches ``wanted`` (missing keys count as defaults)."""
     defaults = {"key_axis": "token", "n_sink": 4, "residual": 32, "budget": 1.0}
     asks_ablation = "n_sink" in wanted or "residual" in wanted
+    # "4-bit" means the plain per-token method unless per-channel keys are asked for explicitly.
+    wanted = {"key_axis": "token", **wanted} if wanted.get("kind") == "quantized" else wanted
     for label, rows in run()[stage].items():
         spec = rows[0]["spec"]
         if is_ablation(spec) and not asks_ablation:

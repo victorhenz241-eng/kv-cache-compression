@@ -10,7 +10,7 @@ from src.evaluation import ERROR_CATEGORIES
 
 PAGE = "errors"
 EXPLAIN = {
-    "needle evicted": "The number was no longer in the cache when the question came: no method could answer.",
+    "needle evicted": "Less than half of the needle sentence was still in the cache when the question came: the model could not answer.",
     "no number in the answer": "The model wrote text instead of a number, typically reciting filler sentences.",
     "gave a distractor's number": "It gave the number of another name (a decoy hidden on purpose). The full cache does this too.",
     "digits corrupted": "The right number with one or two digits wrong (edit distance at most 2).",
@@ -87,8 +87,10 @@ def render() -> None:
     ui.box(
         "result",
         f"<ul><li>{total} wrong answers in total; <b>{evicted}</b> ({100 * evicted / max(total, 1):.0f}%) are an evicted needle.</li>"
-        "<li>Every mistake of the full cache and of 8-bit is a distractor: the compression itself adds none.</li>"
-        "<li>4-bit mistakes are of another kind: the needle is there, but the model no longer answers.</li></ul>",
+        "<li>Every mistake of the full cache, of 8-bit and of 4-bit with keys per channel is a distractor: "
+        "these compressions add no mistake of their own.</li>"
+        "<li>4-bit with one scale per token fails in another way: the needle is still there, but the model no "
+        "longer answers.</li></ul>",
     )
 
     ui.section(PAGE, "s6-3")
@@ -122,7 +124,7 @@ def render() -> None:
     )
     ui.caption(
         "Table 6.2",
-        f"Up to 10 of the {len([r for r in wrong if r['error'] == kind])} answers in this category, as written by the model.",
+        _shown(len(sample), len([r for r in wrong if r["error"] == kind])),
     )
 
     ui.section(PAGE, "s6-4")
@@ -147,8 +149,17 @@ def render() -> None:
     changed = review[review.agree == "no"]
     if not changed.empty:
         ui.text_table(
-            changed[["#", "method", "expected", "reply", "automatic_category", "reviewed_category", "note"]].rename(
-                columns={"automatic_category": "Automatic", "reviewed_category": "After review", "note": "Why"}
+            changed[["#", "method", "expected", "reply", "automatic_category", "reviewed_category", "note"]]
+            .assign(method=changed.method.map(store.display_name))
+            .rename(
+                columns={
+                    "method": "Method",
+                    "expected": "Expected",
+                    "reply": "Reply",
+                    "automatic_category": "Automatic",
+                    "reviewed_category": "After review",
+                    "note": "Why",
+                }
             )
         )
         ui.caption("Table 6.3", "Every answer whose category changed after review.")
@@ -164,8 +175,20 @@ def render() -> None:
     )
     ui.box(
         "note",
-        "<p>The sample was reviewed with an AI assistant, then a subset verified by the author (column "
-        "<code>victor_agrees</code>). The automatic rule stays the one used for every count on this site; "
+        "<p>The sample was reviewed with an AI assistant, then 20 answers were verified again by the author "
+        "(saved in <code>errors_reviewed.csv</code>). The automatic rule stays the one used for every count on this site; "
         "the review measures how far to trust it.</p>",
         label="How the review was done",
     )
+
+
+def _shown(shown: int, total: int) -> str:
+    """Caption of the answers table: all of them, or the first few of many."""
+    what = "as written by the model."
+    if shown == total:
+        return (
+            f"All {total} answers in this category, {what}"
+            if total > 1
+            else f"The only answer in this category, {what}"
+        )
+    return f"The first {shown} of {total} answers in this category, {what}"

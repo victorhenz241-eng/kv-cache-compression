@@ -98,9 +98,22 @@ def render() -> None:
             st.markdown(text)
 
     ui.section(PAGE, "s8-5")
+    st.markdown(
+        "- **Confident wrong answers.** A compressed cache does not fail loudly: under eviction the model "
+        "often gives a decoy's number or a plausible sentence, and perplexity barely moves. Anyone deploying "
+        "compression should test retrieval on their own documents, not only perplexity.\n"
+        "- **Who gains.** Smaller caches let one GPU serve more people or longer documents, which lowers the "
+        "cost and energy of each answer. The same saving can be spent on serving more requests, so the total "
+        "energy used need not fall.\n"
+        "- **Data and licences.** No personal data: the haystacks are generated or taken from WikiText-103 "
+        "(Wikipedia, CC BY-SA). Qwen2.5-0.5B-Instruct is released under Apache 2.0.\n"
+        "- **Compute.** Every experiment ran on one free Colab T4 GPU, about an hour per full run."
+    )
+
+    ui.section(PAGE, "s8-6")
     st.code(
         "make setup          # Python environment\n"
-        "make test           # 70+ tests, offline, tiny random model\n"
+        "make test           # 83 tests, offline, tiny random model\n"
         "make check-model    # our engine against Hugging Face on the real weights\n"
         "make data           # WikiText-103 and the saved tasks\n"
         "make experiments    # every stage; resumable; about 1 hour on a T4\n"
