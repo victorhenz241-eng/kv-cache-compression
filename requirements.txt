@@ -1,3 +1,5 @@
+# CPU build of PyTorch on Linux (Streamlit Community Cloud, Docker); macOS gets the normal build.
+--extra-index-url https://download.pytorch.org/whl/cpu
 torch>=2.4
 transformers>=4.45,<5
 tokenizers>=0.20
