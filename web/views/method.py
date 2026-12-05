@@ -99,8 +99,9 @@ def render() -> None:
 
     ui.section(PAGE, "s8-5")
     st.markdown(
-        "- **Confident wrong answers.** A compressed cache does not fail loudly: under eviction the model "
-        "often gives a decoy's number or a plausible sentence, and perplexity barely moves. Anyone deploying "
+        "- **Quiet wrong answers.** A compressed cache does not fail loudly: under eviction the model mostly "
+        "writes a single digit and stops, SnapKV gives a number one digit off, and perplexity barely moves. "
+        "Anyone deploying "
         "compression should test retrieval on their own documents, not only perplexity.\n"
         "- **Who gains.** Smaller caches let one GPU serve more people or longer documents, which lowers the "
         "cost and energy of each answer. The same saving can be spent on serving more requests, so the total "

@@ -87,7 +87,7 @@ Design choices worth knowing:
 - One eviction decision per layer, shared by all heads (simpler, rectangular tensors; per-head eviction is future work).
 - Memory counts keys and values (plus quantization scales, plus attention scores for heavy hitters, which need
   them). The engine runs in fp32 for exact comparison with Hugging Face, so "% of the full cache" is against an
-  fp32 cache; against an fp16 cache, 8-bit takes about 58% and per-channel 4-bit about 36%.
+  fp32 cache; against an fp16 cache, 8-bit takes about 59% and per-channel 4-bit about 36%.
 
 Settings tuned on validation tasks only (`tuning` in `configs/config.yaml`): number of sink tokens for the window,
 share of the budget kept for recent tokens for heavy hitters, group size for 4-bit quantization.

@@ -536,7 +536,7 @@ on longer texts suggests its lead over streaming eviction would grow, but I did 
 further limits concern the measures. Memory shares are counted from the size of the stored tensors,
 not read from the GPU, and leave out the full-precision copy that a quantized cache rebuilds for one
 layer at each step. They are shares of a 32-bit cache: against the 16-bit cache that servers
-actually use, 8-bit takes about 58\% and per-channel 4-bit about 36\%. Speeds come from a 32-bit
+actually use, 8-bit takes about 59\% and per-channel 4-bit about 36\%. Speeds come from a 32-bit
 hand-written engine, so quantized caches are slower here, while KIVI's own kernels raise throughput
 by allowing larger batches (Liu et al., 2024). And with 120 questions, 95\% intervals are up to 18
 points wide; several eviction runs sit at the same 20\%, the questions with the needle at depth 0.9,

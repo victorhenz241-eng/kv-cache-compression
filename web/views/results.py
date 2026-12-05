@@ -354,7 +354,7 @@ def _findings(t: pd.DataFrame) -> list[tuple[str, str]]:
     if int4:
         text = (
             f"With one scale per token, 4-bit answers only {a(int4):.1f}%: in most errors the model stops "
-            "answering and recites filler sentences."
+            "answering and repeats a phrase in a loop, or sometimes recites a filler sentence."
         )
         if channel:
             text += (
