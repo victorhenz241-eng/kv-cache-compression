@@ -1,6 +1,6 @@
 """Look and shared pieces of the site: type, colours, boxes, tables, navigation.
 
-The design follows the paper-style site of our data project (Source Serif 4 headings,
+The design follows the paper-style site of my data project (Source Serif 4 headings,
 Source Sans 3 text, one teal accent, coloured boxes with one meaning each).
 """
 
@@ -269,7 +269,7 @@ def pager(pages: dict, current: str) -> None:
 
 
 def html(markup: str) -> None:
-    """Raw HTML (only ever built from our own strings or escaped text)."""
+    """Raw HTML (only ever built from the site's own strings or escaped text)."""
     st.markdown(markup, unsafe_allow_html=True)
 
 
@@ -293,7 +293,7 @@ def box(kind: str, body: str, label: str | None = None) -> None:
     """A coloured box. kind: definition, decision, limit, result or note."""
     names = {
         "definition": "Definition",
-        "decision": "Our decision",
+        "decision": "My decision",
         "limit": "Limitation",
         "result": "Key result",
         "note": "Note",

@@ -16,13 +16,13 @@ def render() -> None:
     """Draw this page."""
     ui.header(
         "Section 2 · Model & tasks",
-        "A small model and questions we can explain",
+        "A small model and questions I can explain",
         "What is measured, on which model, and why each wrong answer can be traced to its cause.",
     )
 
     ui.section(PAGE, "s2-1")
     st.markdown(
-        "We use **Qwen2.5-0.5B-Instruct**: small enough for a laptop or a free GPU, recent, open "
+        "I use **Qwen2.5-0.5B-Instruct**: small enough for a laptop or a free GPU, recent, open "
         "(Apache 2.0), and it reads up to 32,000 tokens. Its cache is already compact: 14 query heads "
         "share only 2 key-value heads (*grouped-query attention*), which is why its cache is small "
         "per token and why every saving must come from the methods below."
@@ -90,7 +90,7 @@ def render() -> None:
     ui.box(
         "definition",
         "<p><b>Needle-in-a-haystack</b>: a long text with one known fact hidden in it (Mohtashami and "
-        "Jaggi, 2023; RULER, Hsieh et al., 2024). Because we know where the fact is, we can check, for "
+        "Jaggi, 2023; RULER, Hsieh et al., 2024). Because I know where the fact is, I can check, for "
         "each wrong answer, whether the fact was still in the cache.</p>",
     )
 
@@ -126,8 +126,8 @@ def render() -> None:
 
     ui.section(PAGE, "s2-5")
     st.markdown(
-        "Every number on this site depends on our hand-written engine being exact. Before any experiment "
-        "we compare it with Hugging Face's implementation on the real weights."
+        "Every number on this site depends on my hand-written engine being exact. Before any experiment "
+        "I compare it with Hugging Face's implementation on the real weights."
     )
     ui.box(
         "result",
@@ -139,7 +139,7 @@ def render() -> None:
     ui.box(
         "note",
         "<p>The first check failed: the logits matched, the generated words did not. The cause was "
-        "the reference, not our engine: Qwen's generation settings apply a repetition penalty even "
+        "the reference, not my engine: Qwen's generation settings apply a repetition penalty even "
         "without sampling. Found, explained and fixed before any result was produced (decision 17).</p>",
         label="What went wrong first",
     )

@@ -1,4 +1,4 @@
-"""1. Introduction: the problem, why it matters, our approach and the answer in one figure."""
+"""1. Introduction: the problem, why it matters, my approach and the answer in one figure."""
 
 import altair as alt
 import pandas as pd
@@ -44,9 +44,9 @@ def render() -> None:
         '<div class="abstract">'
         '<p><b class="label">Abstract.</b> While a language model reads, it keeps two lists of numbers '
         "for every word in every layer, the <i>KV cache</i>, so that later words can look back. "
-        "This memory grows with the text and soon outweighs the model itself. We rewrite the forward "
-        "pass of Qwen2.5-0.5B by hand, check it against the reference implementation (identical "
-        "outputs), and compare five ways to shrink the cache (sliding window, heavy hitters, SnapKV, 8-bit and "
+        "This memory grows with the text and soon outweighs the model itself. I rewrote the forward "
+        "pass of Qwen2.5-0.5B by hand, checked it against the reference implementation (identical "
+        "outputs), and compared five ways to shrink the cache (sliding window, heavy hitters, SnapKV, 8-bit and "
         "4-bit quantization) against the full cache on 120 needle-in-a-haystack questions, "
         "real Wikipedia text and perplexity, with paired significance tests. "
         f"<b>Rounding beats forgetting.</b> 8-bit keys and values keep {store.pct(store.value(int8, 'accuracy'))} "
@@ -54,13 +54,13 @@ def render() -> None:
         f"{store.pct(store.value(int8, 'peak'), 0)} of the memory, while keeping a quarter of the words, "
         f"by recency or by attention, answers only {_range(store.value(window, 'accuracy'), store.value(hh, 'accuracy'))}"
         ": the needle is gone before the question arrives."
-        f"{snap_text}{channel_text} vLLM, the production engine, gives the same answers as our engine, far faster.</p></div>"
+        f"{snap_text}{channel_text} vLLM, the production engine, gives the same answers as my engine, far faster.</p></div>"
     )
     ui.stats(
         [
             (f"{int(t.loc[full, 'n'])}", "test questions per method, never used for tuning"),
             (str(len(t)), "methods and variants compared, same questions"),
-            ("0.0", "largest logit gap between our engine and Hugging Face"),
+            ("0.0", "largest logit gap between my engine and Hugging Face"),
             (f"{len(store.decisions())}", "decisions logged with their reason"),
         ]
     )
@@ -77,7 +77,7 @@ def render() -> None:
         "and still answer a question about a long document?</div>"
     )
     st.markdown(
-        "We do not train anything. We ask an engineering question the data can answer: **for a given "
+        "I do not train anything. I ask an engineering question the data can answer: **for a given "
         "memory budget, which way of compressing the cache keeps the most correct answers?**"
     )
 
@@ -91,7 +91,10 @@ def render() -> None:
         users = st.slider("People served at the same time", 1, 64, 8)
         bits = st.radio("Precision of each number", [16, 8, 4], format_func=lambda b: f"{b}-bit", horizontal=True)
     rows = []
-    for model, shape, weights in (("Qwen2.5-0.5B (ours)", store.QWEN, 1.0), ("Llama-3.1-8B", store.LLAMA_8B, 16.0)):
+    for model, shape, weights in (
+        ("Qwen2.5-0.5B (this project)", store.QWEN, 1.0),
+        ("Llama-3.1-8B", store.LLAMA_8B, 16.0),
+    ):
         cache = shape.full_cache_bytes(tokens, 4) * bits / 32 / 1e9 * users
         rows += [
             {"model": model, "part": "KV cache", "GB": cache},
@@ -134,11 +137,11 @@ def render() -> None:
     )
 
     ui.section(PAGE, "s1-3")
-    st.markdown("Our approach rests on three ideas:")
+    st.markdown("My approach rests on three ideas:")
     st.markdown(
-        "1. **Own the cache.** We write the model's forward pass ourselves (Hugging Face only gives the "
+        "1. **Own the cache.** I wrote the model's forward pass myself (Hugging Face only gives the "
         "weights), so every method decides exactly what is stored, and memory is counted in real bytes.\n"
-        "2. **Hide a needle we can find.** Each question hides a number at a known place in a long text, "
+        "2. **Hide a needle I can find.** Each question hides a number at a known place in a long text, "
         "so every wrong answer can be traced: was the number evicted, blurred, or misread?\n"
         "3. **Tune on one set, test once on another.** Settings are chosen on 60 validation questions; "
         "the 120 test questions are used once, and every method is compared on the same ones."
@@ -188,7 +191,7 @@ def render() -> None:
     ui.section(PAGE, "s1-5")
     st.markdown(
         "- **A transparent engine.** About 150 lines replace the library's attention, checked to give "
-        "identical outputs, so the cache is ours to change.\n"
+        "identical outputs, so the cache is mine to change.\n"
         "- **Five compression methods and two baselines, one harness.** Sliding window with attention sinks, "
         "heavy hitters (H2O), SnapKV, 8-bit and 4-bit quantization, against the full cache and no cache, share "
         "the same tasks, budget and memory counter.\n"

@@ -31,7 +31,7 @@ PAGES: tuple[Page, ...] = (
         (
             ("s1-1", "The problem"),
             ("s1-2", "Why it matters"),
-            ("s1-3", "Our approach"),
+            ("s1-3", "My approach"),
             ("s1-4", "The answer in one figure"),
             ("s1-5", "Contributions"),
         ),
@@ -47,7 +47,7 @@ PAGES: tuple[Page, ...] = (
             ("s2-2", "Needle-in-a-haystack tasks"),
             ("s2-3", "Validation and test"),
             ("s2-4", "Real text and perplexity"),
-            ("s2-5", "Checking our engine"),
+            ("s2-5", "Checking my engine"),
         ),
     ),
     Page(

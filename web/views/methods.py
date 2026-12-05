@@ -1,4 +1,4 @@
-"""3. Methods: what the cache stores, and the four ways we shrink it."""
+"""3. Methods: what the cache stores, and the ways I shrink it."""
 
 import store
 import streamlit as st
@@ -117,7 +117,7 @@ def render() -> None:
     ui.html(_key(kind) + _strip(kind, 60, budget, needle))
     ui.caption(
         "Figure 3.1",
-        "One box per token. The attention pattern is a cartoon of what we measured, not the real model.",
+        "One box per token. The attention pattern is a cartoon of what I measured, not the real model.",
     )
     notes = {
         "window": "Only a needle near the end survives.",

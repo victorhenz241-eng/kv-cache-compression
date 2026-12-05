@@ -25,7 +25,7 @@ LIMITS = [
     ),
     (
         "Speed is not optimised",
-        "Our quantized caches rebuild full numbers at every step and are slower; real gains need fused GPU code.",
+        "My quantized caches rebuild full numbers at every step and are slower; real gains need fused GPU code.",
     ),
     (
         "Fixes chosen after seeing results",
@@ -115,7 +115,7 @@ def render() -> None:
     st.code(
         "make setup          # Python environment\n"
         "make test           # 83 tests, offline, tiny random model\n"
-        "make check-model    # our engine against Hugging Face on the real weights\n"
+        "make check-model    # my engine against Hugging Face on the real weights\n"
         "make data           # WikiText-103 and the saved tasks\n"
         "make experiments    # every stage; resumable; about 1 hour on a T4\n"
         "make report         # results.md and charts from the saved answers\n"

@@ -24,7 +24,7 @@ def render() -> None:
     ui.header(
         "Section 6 · Error analysis",
         "Why each method fails",
-        "Every wrong answer is put in one of five categories, in a fixed order, using what we know: "
+        "Every wrong answer is put in one of five categories, in a fixed order, using what I know: "
         "where the needle was, whether it was still in the cache, and what the model wrote.",
     )
     if not store.available():

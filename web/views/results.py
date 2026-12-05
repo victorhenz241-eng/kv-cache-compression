@@ -238,21 +238,21 @@ def render() -> None:
         full = store.find(kind="full")
         ui.stats(
             [
-                (f"{100 * v['accuracy']:.1f}%", f"correct with vLLM (ours: {t.loc[full, 'accuracy']:.1f}%)"),
+                (f"{100 * v['accuracy']:.1f}%", f"correct with vLLM (mine: {t.loc[full, 'accuracy']:.1f}%)"),
                 (
                     f"{1000 * v['ttft_s_median']:.0f} ms",
-                    f"to the first token (ours: {1000 * t.loc[full, 'ttft']:.0f} ms)",
+                    f"to the first token (mine: {1000 * t.loc[full, 'ttft']:.0f} ms)",
                 ),
-                (f"{v['ms_per_token_median']:.1f} ms", f"per next token (ours: {t.loc[full, 'ms']:.0f} ms)"),
+                (f"{v['ms_per_token_median']:.1f} ms", f"per next token (mine: {t.loc[full, 'ms']:.0f} ms)"),
                 (f"{v.get('kv_cache_tokens_available', 0):,}", "tokens of cache vLLM reserves on the 15 GB GPU"),
             ]
         )
         agree = sum(v["per_task"].get(r["task_id"]) == r["correct"] for r in store.run()["test"]["full"])
         ui.box(
             "result",
-            f"<p>vLLM 0.34 and our engine give the same verdict on <b>{agree} of 120</b> questions. vLLM is much "
+            f"<p>vLLM 0.34 and my engine give the same verdict on <b>{agree} of 120</b> questions. vLLM is much "
             "faster because it fuses attention into GPU kernels, stores the cache in pages "
-            "(PagedAttention) and works in 16-bit; our engine trades speed for being readable and changeable.</p>",
+            "(PagedAttention) and works in 16-bit; my engine trades speed for being readable and changeable.</p>",
         )
 
     ui.section(PAGE, "s4-7")
@@ -262,7 +262,7 @@ def render() -> None:
     speed["label"] = [f"{m:.0f}" + (" (off the scale)" if m > limit else "") for m in speed.ms]
     x = alt.X(
         "shown:Q",
-        title="Milliseconds per generated token (our engine, T4), lower is faster",
+        title="Milliseconds per generated token (my engine, T4), lower is faster",
         scale=alt.Scale(domain=[0, limit]),
     )
     y = alt.Y("name:N", sort=list(speed.name), title=None, axis=alt.Axis(labelColor=ui.INK, labelFontSize=12))
@@ -276,7 +276,7 @@ def render() -> None:
     st.altair_chart(bars.properties(height=alt.Step(24)), width="stretch")
     ui.caption(
         "Figure 4.4",
-        "Without a cache every token re-reads the whole text (its bar is cut at the edge). Our quantized caches are slower, "
+        "Without a cache every token re-reads the whole text (its bar is cut at the edge). My quantized caches are slower, "
         "not faster: they rebuild the numbers at every step, which fused GPU code would avoid.",
     )
 

@@ -18,9 +18,9 @@ STAGES = [
     ),
     (
         "Engine",
-        "Our own forward pass (about 150 lines), with Hugging Face only for weights and as a reference, checked to identical logits.",
-        "Hooking into the library's cache classes: less code, but the cache would not be ours to count or change.",
-        "Our engine is readable, not fast: 38 ms per token against 7 ms for vLLM.",
+        "My own forward pass (about 150 lines), with Hugging Face only for weights and as a reference, checked to identical logits.",
+        "Hooking into the library's cache classes: less code, but the cache would not be mine to count or change.",
+        "My engine is readable, not fast: 38 ms per token against 7 ms for vLLM.",
     ),
     (
         "Tasks",
@@ -48,8 +48,8 @@ def render() -> None:
     """Draw this page."""
     ui.header(
         "Section 7 · Decisions",
-        "What we chose, what we rejected, and why",
-        "Every choice in the project, with the alternative we did not take and what our choice costs.",
+        "What I chose, what I rejected, and why",
+        "Every choice in the project, with the alternative I did not take and what my choice costs.",
     )
 
     ui.section(PAGE, "s7-1")
