@@ -208,7 +208,7 @@ def _full_name(spec: dict) -> str:
     if spec.get("n_sink") == 0 and spec["kind"] in ("window", "heavy_hitter"):
         name += ", no sinks"
     if spec.get("residual") == 0:
-        name += ", no exact tail"
+        name += ", no exact recent"
     return name
 
 

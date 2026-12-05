@@ -63,7 +63,7 @@ failures. vLLM gives the same verdict on every question, with a first token 40 t
 When a language model reads a text, every layer keeps a \emph{key} and a \emph{value} for every token
 it has seen, so that later tokens can look back at them without recomputing them. This store is the
 \emph{KV cache}, and it grows with every token. For Llama-3.1-8B (Grattafiori et al., 2024), it takes
-128\,kB per token in 16-bit precision: 4.2\,GB for one document of \num{32000} tokens, and about
+131\,kB per token in 16-bit precision: 4.2\,GB for one document of \num{32000} tokens, and about
 34\,GB for eight such documents at once, twice the 16\,GB of the model's weights. When long texts are
 served, the cache rather than the computation decides how much text and how many users fit on a GPU
 (Kwon et al., 2023).
@@ -157,7 +157,7 @@ right only if its first number is exactly the expected one.
 
 \runin{The model.} I use Qwen2.5-0.5B-Instruct (Qwen Team, 2024), small enough to run every
 experiment on one free GPU. Its 14 query heads share 2 key-value heads of 64 numbers each, a design
-called grouped-query attention (Ainslie et al., 2023), so over its 24 layers the cache stores 24\,kB
+called grouped-query attention (Ainslie et al., 2023), so over its 24 layers the cache stores 24.6\,kB
 per token in 32-bit precision.
 
 \runin{My own forward pass.} In libraries such as Hugging Face Transformers, the cache is managed
@@ -381,18 +381,19 @@ length hardly changes the window and H2O, which keep a fixed share of any text.
 
 \subsection{Speed and the production reference}
 
-Compression is not free in time with a hand-written engine. Eviction costs 42 to 44\,ms per token
+Compression is not free in time with a hand-written engine. The window and H2O cost 42 to 44\,ms per token
 against 38 for the full cache, and quantized caches 51 to 66\,ms, because they rebuild every number
 at every step; SnapKV adds 0.3 to 0.4\,s before the first token to score and select. Without any
 cache, each token takes 351\,ms, nine times longer. vLLM gives the same verdict as my full cache on all 120 questions (91.7\%,
 $p = 1$), with a first token in 24\,ms instead of 0.97\,s and 6.8\,ms per next token instead of 38.
-The gap comes from fused GPU kernels, a paged cache and 16-bit numbers (Kwon et al., 2023), not from
+The gap most likely comes from fused GPU kernels, a paged cache and 16-bit numbers (Kwon et al., 2023), not from
 the cache logic compared here.
 
 \section{Error analysis}
 \label{sec:errors}
 
-Across the 16 test runs, the methods gave \num{1082} wrong answers. They are not independent, since
+Across the 16 test runs (the 13 of Table~\ref{tab:main} and the 3 ablations without sinks or
+exact recent tokens), the methods gave \num{1082} wrong answers. They are not independent, since
 every run answers the same 120 questions, but because each question hides its answer at a known
 place, every wrong answer can be traced to a cause, not only counted.
 
@@ -593,8 +594,7 @@ to 32,000 tokens, batched requests, tasks such as LongBench or summaries scored 
 memory read from the GPU inside a production engine such as vLLM.
 
 \runin{Reproducibility and use of AI.} Every number in this report is read from the result files in
-\texttt{artifacts/main} of the repository; \texttt{make experiments} rebuilds them on one GPU (test
-seed 2002, validation seed 1001), and \texttt{report/make\_figures.py} draws the figures. The code,
+\texttt{artifacts/main} of the repository; \texttt{make experiments} rebuilds them on one GPU (test seed 2002, validation seed 1001), except the vLLM reference, which comes from the notebook \texttt{notebooks/\allowbreak kaggle\_vllm.ipynb}, and \texttt{report/make\_figures.py} draws the figures. The code,
 the website and drafts of this report were written with the help of an AI coding agent (Claude, Anthropic),
 which also ran the experiments in my Colab session. I directed the project, reviewed and can explain
 each decision (logged in \texttt{docs/LOG.md}), checked 20 of the reviewed error categories myself,
