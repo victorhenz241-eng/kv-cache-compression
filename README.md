@@ -3,20 +3,24 @@
 Optional final project for the NLP course (CentraleSupélec / ESSEC, AIDAMS), option 11: *KV cache optimization
 for efficient transformer inference*. Individual project by Victor Henz.
 
+- **Live website:** https://kv-cache-lab.streamlit.app (results, error analysis and a demo you can try)
+- **Report:** [`report.pdf`](report.pdf) (10 pages; LaTeX source and figure script in [`report/`](report/))
+
 ## 1. Overview
 
 When a language model reads a text, every layer stores a **key** and a **value** vector for every token it has
 seen, so that later tokens can look back at them (attention) without recomputing them. This store is the
 **KV cache**. It grows by one entry per token and per layer, and on long documents it, rather than computation,
-is what limits how many users a GPU can serve and how long a document can be. For Llama-3.1-8B it is 128 KB per
+is what limits how many users a GPU can serve and how long a document can be. For Llama-3.1-8B it is about 131 kB per
 token in fp16, so 4.2 GB for a 32,000-token document.
 
 This project asks how much of that memory can be dropped or squeezed before the model stops answering correctly.
-It compares six ways of handling the cache on Qwen2.5-0.5B-Instruct: the **full cache** (reference), **no cache**
-(recompute everything, the speed floor), a **sliding window** that keeps the first tokens and the most recent ones
-(StreamingLLM), **attention-guided eviction** that keeps the tokens that received the most attention (H2O), and
-**quantization** to 8 or 4 bits with the newest tokens kept exact (KIVI-style). vLLM, the production serving
-engine, is the reference for speed.
+It compares five compression methods with two baselines on Qwen2.5-0.5B-Instruct. The baselines are the **full
+cache** (reference) and **no cache** (recompute everything, the speed floor). The methods are a **sliding window**
+that keeps the first tokens and the most recent ones (StreamingLLM), **attention-guided eviction** that keeps the
+tokens that received the most attention (H2O), **question-aware eviction** that reads the whole prompt and keeps
+what the question attends to (SnapKV), and **quantization** to 8 or 4 bits with the newest tokens kept exact, with
+keys grouped per token or per channel (KIVI). vLLM, the production serving engine, is the reference for speed.
 
 The transformer forward pass, the attention, every cache and the quantization are written by hand in this
 repository. Hugging Face is used only to load the weights and as a correctness reference: with the full cache,
@@ -67,7 +71,7 @@ task appears in both. Generation is deterministic: same config, same tasks. `mak
 ## 4. Model architecture
 
 Model: **Qwen2.5-0.5B-Instruct** (24 layers, 14 query heads, 2 key/value heads of size 64, grouped-query
-attention). Its full cache is 12 KB per token in fp16.
+attention). Its full cache is about 12.3 kB per token in fp16.
 
 | Part | File | What it does |
 | --- | --- | --- |
@@ -83,7 +87,7 @@ Design choices worth knowing:
 - One eviction decision per layer, shared by all heads (simpler, rectangular tensors; per-head eviction is future work).
 - Memory counts keys and values (plus quantization scales, plus attention scores for heavy hitters, which need
   them). The engine runs in fp32 for exact comparison with Hugging Face, so "% of the full cache" is against an
-  fp32 cache; against fp16, int8 is roughly half and int4 a quarter.
+  fp32 cache; against an fp16 cache, 8-bit takes about 58% and per-channel 4-bit about 36%.
 
 Settings tuned on validation tasks only (`tuning` in `configs/config.yaml`): number of sink tokens for the window,
 share of the budget kept for recent tokens for heavy hitters, group size for 4-bit quantization.
@@ -121,8 +125,9 @@ Errors are sorted automatically (`src/evaluation.py`), most specific cause first
 answer, gave a distractor's number, digits corrupted (edit distance at most 2), needle kept but wrong answer.
 `make errors` writes `errors.csv` with an empty `checked_category` column for the hand review.
 
-**vLLM reference.** `notebooks/kaggle_vllm.ipynb` runs the same test questions through vLLM on a Kaggle GPU and
-writes `vllm_results_<dtype>.json`. Copy it into `artifacts/main/` and run `make report`.
+**vLLM reference.** `notebooks/kaggle_vllm.ipynb` runs the same test questions through vLLM on an NVIDIA GPU
+(Kaggle or Colab; the reported run used the same Colab T4) and writes `vllm_results_<dtype>.json`. Copy it into
+`artifacts/main/` and run `make report`.
 
 **Results** (Qwen2.5-0.5B-Instruct, fp32, one Tesla T4 on Google Colab; 120 test tasks; full tables, breakdowns by
 depth, length and question position, ablations and error counts in `artifacts/main/results.md`; the website shows
@@ -173,7 +178,7 @@ What the results say (runs 2 and 3):
    per-token scale crushes every other channel. This reproduces the central claim of KIVI.
 2. **8-bit keys and values cost nothing measurable** either: 93.3% at 29% of the memory, perplexity 13.27.
 3. **Streaming eviction keeps only what is recent.** Sliding windows answer only when the needle is in the kept recent
-   part (100% at depth 0.9, 0% at depths 0.1 to 0.5 for a 25% budget). Almost every eviction error is "needle evicted".
+   part (100% at depth 0.9, 0% at depths 0.1 to 0.7 for a 25% budget). Almost every eviction error is "needle evicted".
 4. **Attention sinks are essential**: without the first 4 tokens the 25% window falls from 20.0% to 0.8% (p = 2e-7),
    reproducing StreamingLLM. Heavy hitters keep the sinks anyway, so explicit sinks change nothing for them (p = 1).
 5. **Attention accumulated while reading does not help retrieval**: heavy hitters at 50% score 19.2% vs 54.2% for the
@@ -186,8 +191,8 @@ What the results say (runs 2 and 3):
 7. **Compression is not free in time without fused kernels**: quantized caches take 51 to 66 ms per token vs 38 ms,
    because the hand-written cache dequantizes at every step. No cache at all is 9 times slower (351 ms per token).
 8. **vLLM gives the same answers, much faster**: on the same 120 tasks and the same T4, vLLM 0.34 (fp16, PagedAttention)
-   scores 91.7%, exactly like our full cache (McNemar p = 1), with a first token in 24 ms instead of 0.97 s and 6.8 ms
-   per token instead of 38 ms. The gap is fused GPU kernels and fp16, not the cache logic.
+   scores 91.7%, exactly like the hand-written full cache (McNemar p = 1), with a first token in 24 ms instead of 0.97 s and 6.8 ms
+   per token instead of 38 ms. The gap most likely comes from fused GPU kernels and fp16, not the cache logic.
 9. **Results hold on real text**: on WikiText haystacks, full cache, SnapKV 25% and per-channel 4-bit all answer 20/20;
    window, heavy hitters and per-token 4-bit answer 20 to 25%.
 10. **Perplexity hides retrieval failures**: evicting 75% of the text raises perplexity only from 13.1 to 13.6-13.9, while
@@ -209,11 +214,11 @@ memory, time to first token, time per next token, the model size, and the docume
 still remembers: kept, kept in some layers only, or evicted, with the answer outlined. Empty, oversized or
 non-text input gives a message, not an error.
 
-A second page, **Results and method** (sidebar), explains the project to a reader in six tabs: the memory problem
-with a calculator, how the needle tasks work, each method with an interactive view of which words it keeps, the
-results as interactive charts (accuracy against memory, by needle position, vLLM, perplexity), the kinds of
-mistakes with real wrong answers, and every decision from `docs/LOG.md` with its reason. It reads
-`artifacts/main` (or `KVC_RESULTS`), so new runs appear without changing the page.
+The demo is page 5 of the project website, which also explains the whole project in nine pages: introduction,
+model and tasks, methods (with an interactive view of which words each method keeps), results (interactive charts),
+the demo, error analysis (real wrong answers), every decision from `docs/LOG.md` with its reason, method and limits,
+and the report. The site reads `artifacts/main` (or `KVC_RESULTS`), so new runs appear without changing it. It is
+deployed at https://kv-cache-lab.streamlit.app.
 
 ## 8. Docker
 
@@ -222,30 +227,36 @@ docker build -t kv-cache-lab .        # or: make docker-build  (downloads the mo
 docker run -p 8501:8501 kv-cache-lab  # or: make docker-run
 ```
 
-The image runs on CPU; answers take a few seconds per document.
+The image runs on CPU; answers take a few seconds per document. If port 8501 is already in use, map another one:
+`docker run -p 8503:8501 kv-cache-lab`, then open http://localhost:8503.
 
 ## 9. Project structure
 
 ```
-app.py                 demo (Streamlit)
+app.py                 website and demo (Streamlit); pages in web/views/
 train.py               experiment entry point
 configs/               config.yaml (main), quick.yaml (smoke test), baseline.yaml (baselines only)
 data/scripts/          download.py: WikiText-103 and task files
 models/                utils.py (cache interface, quantization), baseline.py, advanced.py
 src/                   engine.py, methods.py, preprocessing.py, training.py, evaluation.py, inference.py, reporting.py
+web/                   website: navigation, data loading, layout, one module per page in views/
+artifacts/main/        results of the reported runs: results.md, raw answers, errors.csv, reviewed errors, vLLM
 notebooks/             exploration.ipynb, analysis.ipynb, kaggle_vllm.ipynb
 tests/                 unit tests (engine vs Hugging Face, caches, tasks, metrics, runner, report, demo)
 docs/                  LOG.md (decisions and why), GLOSSARY.md (terms)
-Makefile, Dockerfile, requirements.txt, pyproject.toml (ruff, pytest)
+report/                report.tex and make_figures.py (figures of the report)
 report.pdf             technical report
+Makefile, Dockerfile, requirements.txt, pyproject.toml (ruff, pytest)
 ```
 
 ## 10. Future work
 
-- Per-head eviction (one decision per layer here), and question-aware selection that also saves memory while reading.
-- Fused kernels: dequantizing in plain PyTorch makes quantized caches smaller but slower.
-- Combine eviction and quantization.
-- Larger models and longer documents on a GPU; LongBench-style real questions.
+- SnapKV: keep the neighbours of every selected token (its typical error is a truncated number), and score tokens
+  while reading when the question comes first, to remove its reading peak.
+- Combine question-aware eviction with per-channel 4-bit keys.
+- Per-head eviction (one decision per layer here) and fused kernels (dequantizing in plain PyTorch makes quantized
+  caches smaller but slower).
+- Larger models (1B-13B), contexts up to 32K tokens, batched requests, LongBench-style questions and summaries.
 
 ## 11. References
 
@@ -254,14 +265,15 @@ report.pdf             technical report
 3. G. Xiao et al. Efficient Streaming Language Models with Attention Sinks (StreamingLLM). ICLR 2024.
 4. Z. Zhang et al. H2O: Heavy-Hitter Oracle for Efficient Generative Inference of Large Language Models. NeurIPS 2023.
 5. Z. Liu et al. KIVI: A Tuning-Free Asymmetric 2bit Quantization for KV Cache. ICML 2024.
-6. Y. Li et al. SnapKV: LLM Knows What You Are Looking for Before Generation. 2024.
-7. N. Shazeer. Fast Transformer Decoding: One Write-Head is All You Need (multi-query attention). 2019.
-8. J. Ainslie et al. GQA: Training Generalized Multi-Query Transformer Models from Multi-Head Checkpoints. EMNLP 2023.
-9. T. Dao et al. FlashAttention: Fast and Memory-Efficient Exact Attention with IO-Awareness. NeurIPS 2022.
-10. J. Su et al. RoFormer: Enhanced Transformer with Rotary Position Embedding. 2021.
-11. C.-P. Hsieh et al. RULER: What's the Real Context Size of Your Long-Context Language Models? 2024.
-12. A. Mohtashami and M. Jaggi. Landmark Attention: Random-Access Infinite Context Length for Transformers (passkey retrieval). 2023.
-13. S. Merity et al. Pointer Sentinel Mixture Models (WikiText-103). 2016.
-14. Qwen Team. Qwen2.5 Technical Report. 2024.
+6. Y. Li et al. SnapKV: LLM Knows What You Are Looking for Before Generation. NeurIPS 2024.
+7. C. Hooper et al. KVQuant: Towards 10 Million Context Length LLM Inference with KV Cache Quantization. NeurIPS 2024.
+8. N. Shazeer. Fast Transformer Decoding: One Write-Head is All You Need (multi-query attention). arXiv 2019.
+9. J. Ainslie et al. GQA: Training Generalized Multi-Query Transformer Models from Multi-Head Checkpoints. EMNLP 2023.
+10. T. Dao et al. FlashAttention: Fast and Memory-Efficient Exact Attention with IO-Awareness. NeurIPS 2022.
+11. J. Su et al. RoFormer: Enhanced Transformer with Rotary Position Embedding. Neurocomputing 2024.
+12. C.-P. Hsieh et al. RULER: What's the Real Context Size of Your Long-Context Language Models? COLM 2024.
+13. A. Mohtashami and M. Jaggi. Landmark Attention: Random-Access Infinite Context Length for Transformers (passkey retrieval). NeurIPS 2023.
+14. S. Merity et al. Pointer Sentinel Mixture Models (WikiText-103). ICLR 2017.
+15. Qwen Team. Qwen2.5 Technical Report. arXiv 2024.
 
-Check each reference against the paper before submitting the report.
+The report lists all 20 references with full details.
