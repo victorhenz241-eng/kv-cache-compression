@@ -111,8 +111,7 @@ PAGES: tuple[Page, ...] = (
         ":material/fact_check:",
         (
             ("s7-1", "Choices by stage"),
-            ("s7-2", "How the project evolved"),
-            ("s7-3", "Decision log"),
+            ("s7-2", "Decision log"),
         ),
     ),
     Page(

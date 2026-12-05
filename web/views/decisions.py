@@ -1,6 +1,4 @@
-"""7. Decisions: what was chosen at each stage, how the project evolved, and the full decision log."""
-
-import re
+"""7. Decisions: what was chosen at each stage, and the full decision log."""
 
 import pandas as pd
 import store
@@ -62,32 +60,6 @@ def render() -> None:
 
     ui.section(PAGE, "s7-2")
     log = store.decisions()
-    runs = list(dict.fromkeys(run for run, *_ in log))
-    events = [
-        (
-            "24 November 2026",
-            "Topic changed",
-            "Scam-call detection dropped for KV cache compression, on the professor's advice.",
-        )
-    ]
-    for run in runs:
-        match = re.match(r"(.*?) \((\d+ \w+ \d{4})\)(?:: (.*))?$", run)
-        if match:
-            date, what = match[2], f"{match[1]}: {match[3]}" if match[3] else match[1]
-        else:
-            date, what = "", run
-        count = sum(x[0] == run for x in log)
-        events.append((date, what, f"{count} decision{'s' if count > 1 else ''} logged: {_first(log, run)}."))
-    ui.html(
-        '<div class="timeline">'
-        + "".join(
-            f'<div class="ev"><div class="date">{d}</div><div class="what">{w}</div><p>{t}</p></div>'
-            for d, w, t in events
-        )
-        + "</div>"
-    )
-
-    ui.section(PAGE, "s7-3")
     st.markdown(
         "Read live from <code>docs/LOG.md</code>: every decision, numbered, with its reason.", unsafe_allow_html=True
     )
@@ -98,10 +70,3 @@ def render() -> None:
             current = run
         with st.expander(f"{number}. {decision}"):
             ui.html(f"<p>{reason}</p>")
-
-
-def _first(log: list, run: str) -> str:
-    numbers = [int(n) for r, n, *_ in log if r == run]
-    if not numbers:
-        return "none"
-    return f"decision {min(numbers)}" if min(numbers) == max(numbers) else f"decisions {min(numbers)} to {max(numbers)}"
