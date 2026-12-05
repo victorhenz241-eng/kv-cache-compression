@@ -92,7 +92,7 @@ def render() -> None:
         bits = st.radio("Precision of each number", [16, 8, 4], format_func=lambda b: f"{b}-bit", horizontal=True)
     rows = []
     for model, shape, weights in (("Qwen2.5-0.5B (ours)", store.QWEN, 1.0), ("Llama-3.1-8B", store.LLAMA_8B, 16.0)):
-        cache = shape.full_cache_bytes(tokens, 4) * bits / 32 / 2**30 * users
+        cache = shape.full_cache_bytes(tokens, 4) * bits / 32 / 1e9 * users
         rows += [
             {"model": model, "part": "KV cache", "GB": cache},
             {"model": model, "part": "Weights", "GB": weights},
