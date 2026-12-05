@@ -1,5 +1,7 @@
 """7. Decisions: what was chosen at each stage, and the full decision log."""
 
+import re
+
 import pandas as pd
 import store
 import streamlit as st
@@ -66,7 +68,12 @@ def render() -> None:
     current = None
     for run, number, decision, reason in log:
         if run != current:
-            st.markdown(f"**{run}**")
+            st.markdown(f"**{_undated(run)}**")
             current = run
         with st.expander(f"{number}. {decision}"):
             ui.html(f"<p>{reason}</p>")
+
+
+def _undated(title: str) -> str:
+    """A log heading without its date: "Run 1 (3 December 2026): offline" -> "Run 1: offline"."""
+    return re.sub(r" \(\d{1,2} \w+ \d{4}\)", "", title)
